@@ -54,9 +54,3 @@ A native Windows desktop application that serves as a transparent teleprompter o
 
 ### Phase 4: Win32 Interop
 - Add `SetWindowLong` and `GetWindowLong` logic to enable/disable click-through functionality.
-
-## AI Instructions for Cursor
-- **Priority:** Native Windows performance and low latency.
-- **Avoid:** Do NOT use Electron, React, or Web Speech APIs. Stay strictly within C#/.NET.
-- **Error Handling:** Always ensure the Speech Engine is disposed of properly to avoid locking the microphone.
-- **Threading:** Ensure UI updates (scrolling) happen on the Dispatcher thread, while speech recognition runs on a background thread.
