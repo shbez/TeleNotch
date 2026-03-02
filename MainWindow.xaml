@@ -51,6 +51,7 @@
                     <MenuItem Header="100%" Command="{Binding SetOpacityCommand}" CommandParameter="1.0"/>
                 </MenuItem>
                 <Separator/>
+                <MenuItem Header="Reset Script" Command="{Binding ResetScriptCommand}"/>
                 <MenuItem Header="Exit" Command="{Binding ExitApplicationCommand}"/>
             </ContextMenu>
         </Grid.ContextMenu>

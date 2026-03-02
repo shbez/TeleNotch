@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Speech.Recognition;
+using System.Text.RegularExpressions;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -47,7 +48,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            // Find best match for current culture, or fall back to first available
             var bestMatch = recognizers.FirstOrDefault(r => r.Culture.Name == System.Globalization.CultureInfo.CurrentCulture.Name) 
                           ?? recognizers.FirstOrDefault();
 
@@ -80,12 +80,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnSpeechRecognized(object? sender, SpeechRecognizedEventArgs e)
     {
-        var recognizedText = e.Result.Text.ToLower();
-        StatusMessage = $"Recognized: {recognizedText}";
-
-        for (var i = CurrentSegmentIndex + 1; i < Segments.Count; i++)
+        if (e.Result.Confidence < 0.55)
         {
-            if (Segments[i].Text.ToLower().Contains(recognizedText))
+            StatusMessage = $"Ignored (Low Confidence): {e.Result.Confidence:P0}";
+            return;
+        }
+
+        var recognizedText = e.Result.Text.ToLower();
+        StatusMessage = $"Recognized: {recognizedText} ({e.Result.Confidence:P0})";
+
+        int windowSize = 4;
+        int searchEnd = Math.Min(CurrentSegmentIndex + 1 + windowSize, Segments.Count);
+
+        for (var i = CurrentSegmentIndex + 1; i < searchEnd; i++)
+        {
+            var cleanSegment = CleanForSpeech(Segments[i].Text).ToLower();
+            if (cleanSegment.Contains(recognizedText) || recognizedText.Contains(cleanSegment))
             {
                 UpdateCurrentSegment(i);
                 break;
@@ -111,23 +121,28 @@ public partial class MainViewModel : ObservableObject, IDisposable
     partial void OnScriptTextChanged(string value)
     {
         ParseScriptIntoSegments(value);
-        UpdateGrammar(value);
+        UpdateGrammar();
     }
 
     private void ParseScriptIntoSegments(string text)
     {
-        var lines = text.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
+        var rawSegments = Regex.Split(text, @"(?<=[.!?])\s+|\r?\n");
+        
         Segments.Clear();
-        foreach (var line in lines)
+        foreach (var raw in rawSegments)
         {
-            Segments.Add(new ScriptSegment(line.Trim()));
+            var trimmed = raw.Trim();
+            if (!string.IsNullOrWhiteSpace(trimmed) && trimmed.Length > 1)
+            {
+                Segments.Add(new ScriptSegment(trimmed));
+            }
         }
         CurrentSegmentIndex = -1;
     }
 
-    private void UpdateGrammar(string text)
+    private void UpdateGrammar()
     {
-        if (_speechEngine is null || string.IsNullOrWhiteSpace(text))
+        if (_speechEngine is null || Segments.Count == 0)
         {
             return;
         }
@@ -137,23 +152,37 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _speechEngine.RecognizeAsyncStop();
             _speechEngine.UnloadAllGrammars();
 
-            var words = text.Split(new[] { ' ', '\n', '\r', '.', ',', '?', '!' }, StringSplitOptions.RemoveEmptyEntries);
-            if (words.Length > 0)
+            var phraseList = Segments.Select(s => CleanForSpeech(s.Text))
+                                     .Where(p => !string.IsNullOrWhiteSpace(p))
+                                     .ToArray();
+
+            if (phraseList.Length > 0)
             {
                 var choices = new Choices();
-                choices.Add(words);
+                choices.Add(phraseList);
+                
                 var builder = new GrammarBuilder(choices);
                 var grammar = new Grammar(builder);
 
                 _speechEngine.LoadGrammar(grammar);
                 _speechEngine.RecognizeAsync(RecognizeMode.Multiple);
-                StatusMessage = "Listening for script...";
+                StatusMessage = "Listening for next segment...";
             }
         }
         catch (Exception ex)
         {
             StatusMessage = $"Grammar Error: {ex.Message}";
         }
+    }
+
+    private string CleanForSpeech(string text)
+    {
+        // Remove text inside parentheses (stage directions)
+        var cleaned = Regex.Replace(text, @"\(.*?\)", "");
+        // Remove punctuation/special characters but keep words
+        cleaned = Regex.Replace(cleaned, @"[^\w\s]", " ");
+        // Collapse whitespace
+        return Regex.Replace(cleaned, @"\s+", " ").Trim();
     }
 
     [RelayCommand]
@@ -202,6 +231,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             BackgroundOpacity = newOpacity;
         }
+    }
+
+    [RelayCommand]
+    private void ResetScript()
+    {
+        UpdateCurrentSegment(-1);
+        StatusMessage = "Script Reset - Ready";
     }
 
     [RelayCommand]

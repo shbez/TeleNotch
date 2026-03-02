@@ -16,10 +16,5 @@ Desktop.ini
 
 # Project Specific (AI/Task Management)
 tasks/
-GEMINI.md
-changes.txt
-learning.md
-PROMPTS/
-SKILLS/
 tasks/prd.json                                                                                                                                                  │
 tasks/prd-native-teleprompter.md  

@@ -34,6 +34,7 @@ public partial class MainWindow : Window
             
             this.KeyDown += MainWindow_KeyDown;
             this.Closed += MainWindow_Closed;
+            this.PreviewMouseWheel += MainWindow_PreviewMouseWheel;
 
             viewModel.PropertyChanged += OnViewModelPropertyChanged;
         }
@@ -41,6 +42,20 @@ public partial class MainWindow : Window
         {
             MessageBox.Show($"Startup Error: {ex.Message}\n{ex.StackTrace}", "Critical Error", MessageBoxButton.OK, MessageBoxImage.Error);
             Application.Current.Shutdown();
+        }
+    }
+
+    private void MainWindow_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!e.Handled)
+        {
+            var scrollAmount = e.Delta > 0 ? -48 : 48;
+            var target = ScriptScrollViewer.VerticalOffset + scrollAmount;
+            var maxOffset = Math.Max(0, ScriptScrollViewer.ExtentHeight - ScriptScrollViewer.ActualHeight);
+            
+            target = Math.Max(0, Math.Min(target, maxOffset));
+            ScriptScrollViewer.ScrollToVerticalOffset(target);
+            e.Handled = true;
         }
     }
 
@@ -54,17 +69,19 @@ public partial class MainWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MainViewModel.IsGhostMode) && sender is MainViewModel viewModel)
+        if (sender is not MainViewModel viewModel) return;
+
+        if (e.PropertyName == nameof(MainViewModel.IsGhostMode))
         {
             SetGhostMode(viewModel.IsGhostMode);
         }
 
-        if (e.PropertyName == nameof(MainViewModel.CurrentSegmentIndex) && sender is MainViewModel vm)
+        if (e.PropertyName == nameof(MainViewModel.CurrentSegmentIndex))
         {
-            ScrollToActiveSegment(vm.CurrentSegmentIndex);
+            ScrollToActiveSegment(viewModel.CurrentSegmentIndex);
         }
 
-        if (e.PropertyName == nameof(MainViewModel.ScriptText))
+        if (e.PropertyName == nameof(MainViewModel.ScriptText) || e.PropertyName == nameof(MainViewModel.Segments))
         {
             ScriptScrollViewer.ScrollToTop();
         }
@@ -77,22 +94,46 @@ public partial class MainWindow : Window
             return;
         }
 
-        Dispatcher.BeginInvoke(() =>
+        // Using Background priority to ensure the UI has finished generating containers
+        Dispatcher.BeginInvoke(new Action(() =>
         {
-            if (ScriptList.ItemContainerGenerator.ContainerFromIndex(index) is FrameworkElement element)
+            try
             {
-                var transform = element.TransformToVisual(ScriptList);
+                ScriptList.UpdateLayout();
+                ScriptScrollViewer.UpdateLayout();
+
+                var container = ScriptList.ItemContainerGenerator.ContainerFromIndex(index) as FrameworkElement;
+                
+                if (container is null)
+                {
+                    return;
+                }
+
+                var transform = container.TransformToVisual(ScriptList);
                 var position = transform.Transform(new Point(0, 0));
 
-                var scrollViewerHeight = ScriptScrollViewer.ActualHeight;
-                var elementHeight = element.ActualHeight;
-                var targetOffset = position.Y - (scrollViewerHeight / 2) + (elementHeight / 2);
+                var viewportHeight = ScriptScrollViewer.ActualHeight;
+                var elementHeight = container.ActualHeight;
 
-                targetOffset = Math.Max(0, Math.Min(targetOffset, ScriptScrollViewer.ExtentHeight - scrollViewerHeight));
+                if (viewportHeight <= 0)
+                {
+                    return;
+                }
+
+                // Calculate the target offset to CENTER the item
+                var targetOffset = position.Y - (viewportHeight / 2) + (elementHeight / 2);
+                
+                // Clamp the offset
+                var maxOffset = Math.Max(0, ScriptScrollViewer.ExtentHeight - viewportHeight);
+                targetOffset = Math.Max(0, Math.Min(targetOffset, maxOffset));
 
                 AnimateScroll(targetOffset);
             }
-        });
+            catch (Exception)
+            {
+                // UI interaction failed, ignore safely
+            }
+        }), System.Windows.Threading.DispatcherPriority.Background);
     }
 
     private void AnimateScroll(double targetOffset)

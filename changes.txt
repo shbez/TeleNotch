@@ -1,0 +1,49 @@
+# Change Log
+
+- Initialized NativeTele WPF project using .NET 10.0 template.
+- Modified MainWindow.xaml:
+    - Set WindowStyle="None" and AllowsTransparency="True" to create a borderless transparent overlay.
+    - Set Topmost="True" to ensure the teleprompter stays above other windows (Zoom, Teams).
+    - Set Background="#80000000" for a semi-transparent dark background for readability.
+    - Added MouseLeftButtonDown="Window_MouseLeftButtonDown" to enable window dragging.
+    - Added a placeholder TextBlock for visual confirmation.
+- Modified MainWindow.xaml.cs:
+    - Implemented Window_MouseLeftButtonDown with this.DragMove() to allow moving the frameless window.
+- Implemented US-002: Click-Through (Ghost Mode):
+    - Added DllImport for User32.dll (GetWindowLong/SetWindowLong) to modify window style at runtime.
+    - Implemented logic to toggle WS_EX_TRANSPARENT style, allowing mouse clicks to pass through the window.
+    - Added a 'GhostMode' CheckBox in the UI for toggling.
+    - Added visual feedback (Opacity = 0.5) when Ghost Mode is active.
+    - Added an Escape key listener as a fail-safe to turn off Ghost Mode, as the UI button becomes unreachable once the window is in click-through mode.
+- Implemented US-003: Script Loading UI and Logic:
+    - Added a ContextMenu to the main Grid with options: "Load Script (.txt)", "Paste Script", and "Exit".
+    - Added a ScrollViewer and TextBlock (ScriptDisplay) to the main UI to display the loaded script content.
+    - Implemented LoadScript_Click using Microsoft.Win32.OpenFileDialog to read .txt files.
+    - Implemented PasteScript_Click using System.Windows.Clipboard.GetText() for quick pasting.
+    - Implemented Exit_Click to cleanly shutdown the application.
+- Refactored project to MVVM pattern using CommunityToolkit.Mvvm:
+    - Created MainViewModel.cs with ObservableProperties and RelayCommands.
+    - Enabled Nullable Reference Types in .csproj.
+    - Applied Microsoft C# Coding Standards (Allman braces, file-scoped namespaces, underscore private fields).
+- Implemented US-004: Basic Speech Recognition Engine Setup:
+    - Added System.Speech NuGet package.
+    - Initialized SpeechRecognitionEngine in MainViewModel.
+    - Implemented grammar update logic that rebuilds the recognition vocabulary when ScriptText changes.
+    - Added StatusMessage property to display recognition feedback in the UI.
+    - Implemented IDisposable in MainViewModel to ensure Speech Engine is cleaned up.
+- Implemented US-005: Voice-Synced Scrolling and Focus Zone:
+    - Added ScrollViewer centering logic in MainWindow.xaml.cs using Dispatcher.BeginInvoke with Background priority.
+    - Implemented smooth scrolling animation using DoubleAnimation and a custom ScrollViewerAnimator helper.
+    - Added DataTrigger in MainWindow.xaml to highlight the active segment in yellow and bold.
+- Implemented US-006: Visual Settings Context Menu:
+    - Added "Font Size" sub-menu to adjust teleprompter text size (18pt - 48pt).
+    - Added "Opacity" sub-menu to adjust background transparency (25% - 100%).
+    - Connected UI settings to MainViewModel properties using data binding.
+- Improved US-007: Fuzzy Matching & Robust Synchronization:
+    - Implemented a sliding window search (lookahead 4 segments) for more forgiving script matching.
+    - Added a confidence threshold (55%) to filter out background noise.
+    - Added regex-based text cleaning to ignore stage directions (text in parentheses) during recognition.
+    - Improved script parsing to split by sentence-ending punctuation (.!?) as well as newlines.
+    - Added "Reset Script" command to the context menu and a corresponding ResetScript method in the ViewModel.
+    - Implemented manual scroll wheel support via PreviewMouseWheel when scrollbars are hidden.
+    - Fixed a bug where CurrentSegmentIndex updates were not triggering UI notifications.
