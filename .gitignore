@@ -1,0 +1,25 @@
+# .NET Build Artifacts
+bin/
+obj/
+
+# Visual Studio / IDE
+.vs/
+*.user
+*.userosscache
+*.sln.docstates
+*.suo
+
+# Operating System Files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Project Specific (AI/Task Management)
+tasks/
+GEMINI.md
+changes.txt
+learning.md
+PROMPTS/
+SKILLS/
+tasks/prd.json                                                                                                                                                  │
+tasks/prd-native-teleprompter.md  
