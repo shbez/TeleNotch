@@ -25,6 +25,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private int _audioLevel;
 
     [ObservableProperty]
+    private int _currentFontSize = 24;
+
+    [ObservableProperty]
+    private double _backgroundOpacity = 0.5;
+
+    [ObservableProperty]
     private ObservableCollection<ScriptSegment> _segments = new();
 
     [ObservableProperty]
@@ -177,6 +183,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (Clipboard.ContainsText())
         {
             ScriptText = Clipboard.GetText();
+        }
+    }
+
+    [RelayCommand]
+    private void SetFontSize(string size)
+    {
+        if (int.TryParse(size, out var newSize))
+        {
+            CurrentFontSize = newSize;
+        }
+    }
+
+    [RelayCommand]
+    private void SetOpacity(string opacity)
+    {
+        if (double.TryParse(opacity, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var newOpacity))
+        {
+            BackgroundOpacity = newOpacity;
         }
     }
 

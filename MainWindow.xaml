@@ -8,15 +8,17 @@
         WindowStyle="None" 
         AllowsTransparency="True" 
         Topmost="True" 
-        Background="#80000000"
         MouseLeftButtonDown="Window_MouseLeftButtonDown"
         Title="Teleprompter Overlay" Height="250" Width="600">
+    <Window.Background>
+        <SolidColorBrush Color="Black" Opacity="{Binding BackgroundOpacity}"/>
+    </Window.Background>
     <Window.Resources>
         <DataTemplate DataType="{x:Type local:ScriptSegment}">
             <TextBlock x:Name="SegmentText" 
                        Text="{Binding Text}" 
                        Foreground="White" 
-                       FontSize="24" 
+                       FontSize="{Binding DataContext.CurrentFontSize, RelativeSource={RelativeSource AncestorType=ItemsControl}}" 
                        TextWrapping="Wrap" 
                        TextAlignment="Center"
                        HorizontalAlignment="Center"
@@ -35,6 +37,19 @@
             <ContextMenu>
                 <MenuItem Header="Load Script (.txt)..." Command="{Binding LoadScriptCommand}"/>
                 <MenuItem Header="Paste Script" Command="{Binding PasteScriptCommand}"/>
+                <Separator/>
+                <MenuItem Header="Font Size">
+                    <MenuItem Header="Small (18)" Command="{Binding SetFontSizeCommand}" CommandParameter="18"/>
+                    <MenuItem Header="Medium (24)" Command="{Binding SetFontSizeCommand}" CommandParameter="24"/>
+                    <MenuItem Header="Large (32)" Command="{Binding SetFontSizeCommand}" CommandParameter="32"/>
+                    <MenuItem Header="Extra Large (48)" Command="{Binding SetFontSizeCommand}" CommandParameter="48"/>
+                </MenuItem>
+                <MenuItem Header="Opacity">
+                    <MenuItem Header="25%" Command="{Binding SetOpacityCommand}" CommandParameter="0.25"/>
+                    <MenuItem Header="50%" Command="{Binding SetOpacityCommand}" CommandParameter="0.5"/>
+                    <MenuItem Header="75%" Command="{Binding SetOpacityCommand}" CommandParameter="0.75"/>
+                    <MenuItem Header="100%" Command="{Binding SetOpacityCommand}" CommandParameter="1.0"/>
+                </MenuItem>
                 <Separator/>
                 <MenuItem Header="Exit" Command="{Binding ExitApplicationCommand}"/>
             </ContextMenu>
