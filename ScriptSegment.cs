@@ -10,6 +10,9 @@ public partial class ScriptSegment : ObservableObject
     [ObservableProperty]
     private bool _isActive;
 
+    [ObservableProperty]
+    private bool _isCompleted;
+
     public ScriptSegment(string text)
     {
         _text = text;

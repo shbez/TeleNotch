@@ -9,9 +9,24 @@ using Microsoft.Win32;
 
 namespace NativeTele;
 
+public enum ViewMode
+{
+    Compact,
+    Expanded
+}
+
 public partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly SpeechRecognitionEngine? _speechEngine;
+
+    [ObservableProperty]
+    private ViewMode _currentViewMode = ViewMode.Compact;
+
+    [ObservableProperty]
+    private bool _isExpanded;
+
+    [ObservableProperty]
+    private bool _isSettingsVisible;
 
     [ObservableProperty]
     private string _scriptText = "Right-click to Load or Paste Script...";
@@ -62,6 +77,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             
             _speechEngine.SpeechRecognized += OnSpeechRecognized;
             _speechEngine.SpeechHypothesized += OnSpeechHypothesized;
+            _speechEngine.SpeechDetected += (s, e) => IsExpanded = true; 
             _speechEngine.AudioLevelUpdated += (s, e) => AudioLevel = e.AudioLevel;
             
             StatusMessage = $"Ready: {bestMatch.Name} ({bestMatch.Culture.Name})";
@@ -86,6 +102,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // Expand when we hear anything recognized from the script
+        IsExpanded = true;
+
         var recognizedText = e.Result.Text.ToLower();
         StatusMessage = $"Recognized: {recognizedText} ({e.Result.Confidence:P0})";
 
@@ -105,17 +124,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void UpdateCurrentSegment(int index)
     {
-        if (CurrentSegmentIndex >= 0 && CurrentSegmentIndex < Segments.Count)
+        for (int i = 0; i < Segments.Count; i++)
         {
-            Segments[CurrentSegmentIndex].IsActive = false;
+            Segments[i].IsActive = (i == index);
+            Segments[i].IsCompleted = (i < index);
         }
 
         CurrentSegmentIndex = index;
-
-        if (CurrentSegmentIndex >= 0 && CurrentSegmentIndex < Segments.Count)
-        {
-            Segments[CurrentSegmentIndex].IsActive = true;
-        }
+        UpdateGrammar();
     }
 
     partial void OnScriptTextChanged(string value)
@@ -152,7 +168,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _speechEngine.RecognizeAsyncStop();
             _speechEngine.UnloadAllGrammars();
 
-            var phraseList = Segments.Select(s => CleanForSpeech(s.Text))
+            // Only load the next 10 segments to improve accuracy and ensure forward progress
+            int startIndex = Math.Max(0, CurrentSegmentIndex);
+            var phraseList = Segments.Skip(startIndex)
+                                     .Take(10)
+                                     .Select(s => CleanForSpeech(s.Text))
                                      .Where(p => !string.IsNullOrWhiteSpace(p))
                                      .ToArray();
 
@@ -188,7 +208,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void LoadScript()
     {
-        var openFileDialog = new OpenFileDialog
+        var openFileDialog = new Microsoft.Win32.OpenFileDialog
         {
             Filter = "Text files (*.txt)|*.txt|All files (*.*)|*.*"
         };
@@ -201,7 +221,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Error loading file: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                System.Windows.MessageBox.Show($"Error loading file: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
     }
@@ -209,9 +229,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void PasteScript()
     {
-        if (Clipboard.ContainsText())
+        if (System.Windows.Clipboard.ContainsText())
         {
-            ScriptText = Clipboard.GetText();
+            ScriptText = System.Windows.Clipboard.GetText();
         }
     }
 
@@ -243,7 +263,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void ExitApplication()
     {
-        Application.Current.Shutdown();
+        System.Windows.Application.Current.Shutdown();
     }
 
     public void Dispose()

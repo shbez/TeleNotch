@@ -14,3 +14,6 @@
 - Manual mouse wheel scrolling can be restored to a `ScrollViewer` with `VerticalScrollBarVisibility="Hidden"` by handling the `PreviewMouseWheel` event and manually adjusting the `VerticalOffset`.
 - Regular Expressions are highly effective for "cleaning" script text for the speech engine, such as removing stage directions in parentheses `\(.*?\)`.
 - High-confidence speech recognition works best when the `Grammar` is limited to specific expected phrases (choices) rather than a free-flowing dictation.
+- Windows 11 `DwmSetWindowAttribute` (attribute 38) allows enabling system backdrops like Mica or Acrylic on WPF windows, but it requires the window background to be `Transparent` and `AllowsTransparency` to be `True`.
+- Animating a WPF Window's `Height` and `Width` simultaneously can cause stuttering if the content layout is complex; using `DispatcherPriority.Background` for layout-dependent logic helps mitigate this.
+- Centering a window during a width animation can be achieved by subscribing to the `CurrentTimeInvalidated` or `Changed` event of the `DoubleAnimation` and recalculating `this.Left`.

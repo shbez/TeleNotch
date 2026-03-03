@@ -47,3 +47,47 @@
     - Added "Reset Script" command to the context menu and a corresponding ResetScript method in the ViewModel.
     - Implemented manual scroll wheel support via PreviewMouseWheel when scrollbars are hidden.
     - Fixed a bug where CurrentSegmentIndex updates were not triggering UI notifications.
+
+- Implemented Evolution US-001: Pill Geometry & Win11 Acrylic/Mica Material:
+    - Updated MainWindow.xaml to use a Border with 30px CornerRadius for the Dynamic Island look.
+    - Implemented Win32 DwmSetWindowAttribute P/Invokes to enable Mica backdrop on Windows 11.
+    - Added fallback for older Windows versions using a solid semi-transparent background.
+
+- Implemented Evolution US-002: Bezel-Integrated Positioning & Top-Center Anchor:
+    - Added CenterWindowOnTop() to MainWindow.xaml.cs.
+    - Anchored window to Horizontal Center of primary screen.
+    - Set Top to -5px to overlap the camera bezel for integration.
+
+- Implemented Evolution US-003: Implement Text Opacity Masking (Fading Edges):
+    - Added a LinearGradientBrush OpacityMask to the ScrollViewer in MainWindow.xaml.
+    - Configured gradient stops to fade text at the top and bottom of the pill container.
+
+- Implemented Evolution US-004: Dual-State View Logic (Compact vs. Expanded):
+    - Created ViewMode enum and IsExpanded property in MainViewModel.
+    - Updated MainWindow.xaml with BooleanToVisibilityConverter to toggle content.
+    - Added Status Overlay and minimalist checkbox, visible only in Expanded mode.
+
+- Implemented Evolution US-005: Fluid Transitions & Hover/Speech Triggers:
+    - Added MouseEnter/MouseLeave triggers to MainWindow.xaml.cs to expand/contract the island.
+    - Updated OnSpeechRecognized in MainViewModel.cs to auto-expand the prompter upon speech detection.
+    - Implemented AnimateIsland() with DoubleAnimation and QuadraticEase for height/width transitions.
+    - Added logic to keep the window horizontally centered during size animations.
+
+- Implemented Evolution US-006: Eye-Line Anchored Scrolling (1/3 Down):
+    - Updated ScrollToActiveSegment in MainWindow.xaml.cs to anchor segments at 1/3 viewport height.
+    - Refined AnimateScroll to use CubicEase and 600ms duration for smoother tracking.
+
+- Implemented Evolution US-007: Minimalist Eye-Line Guide & Focus Marker:
+    - Added a subtle yellow horizontal Rectangle in MainWindow.xaml at the 1/3 eye-line anchor point.
+    - Guide line is only visible in Expanded mode.
+
+- Implemented Evolution US-008: Auto-Hiding Minimalist Control Overlay:
+    - Added IsSettingsVisible property to MainViewModel.
+    - Implemented a DispatcherTimer in MainWindow.xaml.cs to show settings only when the mouse is stationary (>500ms) over the expanded island.
+    - Bound the Ghost Mode checkbox visibility to IsSettingsVisible.
+
+- UI Stability & Aesthetic Refinement (Bug Fixes):
+    - Removed DwmSetWindowAttribute Mica implementation due to conflicts with WPF AllowsTransparency="True" (fixed "White Box" issue).
+    - Refactored MainWindow to use a fixed-size transparent container, moving animations to the Border element (fixed "jitter/rotating" movement).
+    - Applied dark-glass styling (#EE111111) to the Pill Border to ensure white text is visible.
+    - Added DropShadowEffect to the island for better depth and separation from background windows.
