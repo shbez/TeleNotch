@@ -24,3 +24,10 @@
 - When using both `System.Windows` and `System.Windows.Forms` namespaces, ambiguous references for types like `Point` and `MouseEventArgs` must be resolved using fully qualified names.
 - Splitting script text into smaller, fixed-word chunks (e.g., 6 words) after initial sentence splitting results in a much more granular and natural-feeling scrolling experience.
 - Accumulating mouse wheel deltas into a target offset variable and animating to that target (rather than setting it directly) creates a "fluid" manual scrolling feel that matches programmatic scrolling.
+
+- RecognitionResult.Audio.Duration is the correct property for calculating WPM in System.Speech, not properties on RecognizedWordUnit or phrase-level AudioDuration directly.
+- WPM calculation via wall-clock timing between recognition events often includes engine latency and silence, leading to depressed WPM counts (30-50 range). Using (WordCount / (LastWord.AudioPosition + Duration - FirstWord.AudioPosition)) or phrase-level Audio.Duration yields the true speaking pace (120-160 range).
+- CompositionTarget.Rendering is superior to DispatcherTimer or DoubleAnimation for sub-pixel smooth scrolling, as it provides frame-synced, continuous velocity-based movement.
+- Programmatic scrolling should be suspended (e.g., for 500ms) after a PreviewMouseWheel event to prevent "fighting" between the user's manual adjustments and the automated scroll.
+- Script parsing should split long sentences into smaller, fixed-word chunks (approx 6 words) to provide a much more granular and natural-feeling scrolling experience.
+- UI elements like WPM/Waveform indicators should be conditionally visible based on the presence of a script (HasScript) to keep the "Pill Overlay" clean when idle.

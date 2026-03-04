@@ -49,7 +49,7 @@
     - Fixed a bug where CurrentSegmentIndex updates were not triggering UI notifications.
 
 - Implemented Evolution US-001: Pill Geometry & Win11 Acrylic/Mica Material:
-    - Updated MainWindow.xaml to use a Border with 30px CornerRadius for the Dynamic Island look.
+    - Updated MainWindow.xaml to use a Border with 30px CornerRadius for the Pill Overlay look.
     - Implemented Win32 DwmSetWindowAttribute P/Invokes to enable Mica backdrop on Windows 11.
     - Added fallback for older Windows versions using a solid semi-transparent background.
 
@@ -91,3 +91,25 @@
     - Refactored MainWindow to use a fixed-size transparent container, moving animations to the Border element (fixed "jitter/rotating" movement).
     - Applied dark-glass styling (#EE111111) to the Pill Border to ensure white text is visible.
     - Added DropShadowEffect to the island for better depth and separation from background windows.
+
+- Implemented US-019: Word-Level Recognition Timestamps for precise timing.
+- Implemented US-020: High-Accuracy Real-time WPM Calculation:
+    - Used RecognitionResult.Audio.Duration to calculate true speaking pace.
+    - Implemented a 10-sample moving average for stable WPM display.
+- Implemented US-021: Smooth Velocity-Based Scrolling:
+    - Migrated from DoubleAnimation to CompositionTarget.Rendering for frame-synced sub-pixel movement.
+    - Implemented "Catch-up" logic to smoothly align active segments to the eye-line (~55px).
+- Implemented US-022: Manual Scroll Override & Suppression:
+    - Programmatic scrolling is suspended for 500ms after any user scroll event to prevent "fighting".
+- Implemented US-023: Refined "Pill Overlay" UI Status Indicators:
+    - Added Neon Green (#39FF14) WPM indicator in the right corner arc.
+    - Added a vertical-bar style Audio Waveform indicator matching user reference.
+    - Anchored status dots/icons within the corner arcs of the pill for a professional look.
+    - Implemented conditional visibility: WPM/Waveform indicators collapse when no script is loaded.
+- UI Aesthetic Refinement:
+    - Removed legacy yellow eye-line guide and Ghost Mode checkbox from the overlay.
+    - Set default font to Segoe UI and optimized vertical spacing for script segments.
+    - Implemented scale/opacity transitions for segments: Active (1.05x scale, 1.0 opacity), Completed (0.95x scale, 0.2 opacity).
+- Build & Stability Fixes:
+    - Fixed build errors by correctly accessing RecognitionResult.Audio.Duration in System.Speech.
+    - Removed unused private fields and cleaned up ViewModel logic.

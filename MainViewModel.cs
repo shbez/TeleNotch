@@ -20,7 +20,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly SpeechRecognitionEngine? _speechEngine;
     private readonly System.Diagnostics.Stopwatch _stopwatch = new();
     private readonly List<double> _wpmSamples = new();
-    private long _lastMatchTicks = 0;
 
     [ObservableProperty]
     private double _currentWpm;
@@ -48,6 +47,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private bool _isReading;
+
+    [ObservableProperty]
+    private bool _hasScript;
 
     [ObservableProperty]
     private double _islandExpandedWidth = 600;
@@ -135,26 +137,23 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        // WPM Calculation
-        var currentTicks = _stopwatch.ElapsedTicks;
-        if (_lastMatchTicks > 0)
+        // Improved WPM Calculation using Audio Timestamps from the Result
+        if (e.Result.Words.Count > 1 && e.Result.Audio != null)
         {
-            var deltaSeconds = (double)(currentTicks - _lastMatchTicks) / System.Diagnostics.Stopwatch.Frequency;
-            if (deltaSeconds > 0.2) // Avoid jitter from very rapid micro-recognitions
+            double durationSeconds = e.Result.Audio.Duration.TotalSeconds;
+            
+            if (durationSeconds > 0.1) 
             {
-                var wordCount = e.Result.Words.Count;
-                var instantWpm = (wordCount / deltaSeconds) * 60.0;
+                double utteranceWpm = (e.Result.Words.Count / durationSeconds) * 60.0;
                 
-                // Basic clamping to avoid outliers (e.g. system lag)
-                if (instantWpm > 10 && instantWpm < 500)
+                if (utteranceWpm > 40 && utteranceWpm < 400)
                 {
-                    _wpmSamples.Add(instantWpm);
-                    if (_wpmSamples.Count > 5) _wpmSamples.RemoveAt(0);
+                    _wpmSamples.Add(utteranceWpm);
+                    if (_wpmSamples.Count > 8) _wpmSamples.RemoveAt(0);
                     CurrentWpm = Math.Round(_wpmSamples.Average());
                 }
             }
         }
-        _lastMatchTicks = currentTicks;
 
         // Expand when we hear anything recognized from the script
         IsExpanded = true;
@@ -223,8 +222,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 Segments.Add(new ScriptSegment(trimmed));
             }
         }
+        HasScript = Segments.Count > 0;
         CurrentSegmentIndex = -1;
-        _lastMatchTicks = 0;
         _wpmSamples.Clear();
         CurrentWpm = 0;
     }
@@ -330,7 +329,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void ResetScript()
     {
         UpdateCurrentSegment(-1);
-        _lastMatchTicks = 0;
         _wpmSamples.Clear();
         CurrentWpm = 0;
         StatusMessage = "Script Reset - Ready";
