@@ -18,6 +18,12 @@ public enum ViewMode
 public partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly SpeechRecognitionEngine? _speechEngine;
+    private readonly System.Diagnostics.Stopwatch _stopwatch = new();
+    private readonly List<double> _wpmSamples = new();
+    private long _lastMatchTicks = 0;
+
+    [ObservableProperty]
+    private double _currentWpm;
 
     [ObservableProperty]
     private ViewMode _currentViewMode = ViewMode.Compact;
@@ -103,6 +109,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             };
             
             StatusMessage = $"Ready: {bestMatch.Name} ({bestMatch.Culture.Name})";
+            _stopwatch.Start();
         }
         catch (Exception ex)
         {
@@ -123,6 +130,27 @@ public partial class MainViewModel : ObservableObject, IDisposable
             StatusMessage = $"Ignored (Low Confidence): {e.Result.Confidence:P0}";
             return;
         }
+
+        // WPM Calculation
+        var currentTicks = _stopwatch.ElapsedTicks;
+        if (_lastMatchTicks > 0)
+        {
+            var deltaSeconds = (double)(currentTicks - _lastMatchTicks) / System.Diagnostics.Stopwatch.Frequency;
+            if (deltaSeconds > 0.2) // Avoid jitter from very rapid micro-recognitions
+            {
+                var wordCount = e.Result.Words.Count;
+                var instantWpm = (wordCount / deltaSeconds) * 60.0;
+                
+                // Basic clamping to avoid outliers (e.g. system lag)
+                if (instantWpm > 10 && instantWpm < 500)
+                {
+                    _wpmSamples.Add(instantWpm);
+                    if (_wpmSamples.Count > 5) _wpmSamples.RemoveAt(0);
+                    CurrentWpm = Math.Round(_wpmSamples.Average());
+                }
+            }
+        }
+        _lastMatchTicks = currentTicks;
 
         // Expand when we hear anything recognized from the script
         IsExpanded = true;
@@ -192,6 +220,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
         }
         CurrentSegmentIndex = -1;
+        _lastMatchTicks = 0;
+        _wpmSamples.Clear();
+        CurrentWpm = 0;
     }
 
     private void UpdateGrammar()
@@ -295,6 +326,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void ResetScript()
     {
         UpdateCurrentSegment(-1);
+        _lastMatchTicks = 0;
+        _wpmSamples.Clear();
+        CurrentWpm = 0;
         StatusMessage = "Script Reset - Ready";
     }
 

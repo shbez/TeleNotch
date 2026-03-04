@@ -22,11 +22,11 @@
                        TextWrapping="Wrap" 
                        TextAlignment="Center"
                        HorizontalAlignment="Center"
-                       Margin="0,15">
+                       Margin="0,2">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
                         <Setter Property="Foreground" Value="White"/>
-                        <Setter Property="Opacity" Value="0.6"/>
+                        <Setter Property="Opacity" Value="0.3"/>
                         <Setter Property="FontWeight" Value="Normal"/>
                         <Setter Property="LayoutTransform">
                             <Setter.Value>
@@ -35,23 +35,19 @@
                         </Setter>
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                <Setter Property="Foreground" Value="Yellow"/>
+                                <Setter Property="Foreground" Value="White"/>
                                 <Setter Property="Opacity" Value="1.0"/>
                                 <Setter Property="FontWeight" Value="Bold"/>
                                 <Setter Property="LayoutTransform">
                                     <Setter.Value>
-                                        <ScaleTransform ScaleX="1.1" ScaleY="1.1"/>
+                                        <ScaleTransform ScaleX="1.05" ScaleY="1.05"/>
                                     </Setter.Value>
                                 </Setter>
                             </DataTrigger>
                             <DataTrigger Binding="{Binding IsCompleted}" Value="True">
                                 <Setter Property="Foreground" Value="Gray"/>
                                 <Setter Property="Opacity" Value="0.2"/>
-                                <Setter Property="LayoutTransform">
-                                    <Setter.Value>
-                                        <ScaleTransform ScaleX="0.9" ScaleY="0.9"/>
-                                    </Setter.Value>
-                                </Setter>
+                                <Setter Property="FontWeight" Value="Normal"/>
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
@@ -204,6 +200,22 @@
                                  VerticalAlignment="Center" 
                                  Foreground="Lime" Background="#22FFFFFF" 
                                  BorderThickness="0" Margin="0,0,8,0"/>
+                    <TextBlock Text="{Binding CurrentWpm, StringFormat=WPM: {0}}" 
+                               Foreground="Cyan" 
+                               FontSize="8" 
+                               FontWeight="Bold"
+                               VerticalAlignment="Center"
+                               Margin="0,0,8,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding CurrentWpm}" Value="0">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                     <TextBlock Text="{Binding StatusMessage}" 
                                Foreground="#88FFFFFF" 
                                FontSize="8"

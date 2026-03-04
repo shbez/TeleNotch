@@ -30,6 +30,12 @@ public partial class MainWindow : Window
     private System.Windows.Forms.NotifyIcon? _notifyIcon;
     private double _targetManualOffset = 0;
 
+    // Velocity Scrolling State
+    private double _currentVelocity = 0; // px/sec
+    private DateTime _lastUpdateTime = DateTime.Now;
+    private DateTime _lastManualScrollTime = DateTime.MinValue;
+    private bool _isVelocityScrollingEnabled = true;
+
     // Resize state
     private bool _isResizing;
     private System.Windows.Point _resizeStartPoint;
@@ -50,6 +56,9 @@ public partial class MainWindow : Window
             this.Closed += MainWindow_Closed;
             this.PreviewMouseWheel += MainWindow_PreviewMouseWheel;
             
+            // Continuous Scroll Loop
+            CompositionTarget.Rendering += OnRendering;
+
             // Re-evaluate corners when window moves (Top == 0 check)
             this.LocationChanged += (s, e) => AnimateIsland(viewModel.IsExpanded);
 
@@ -108,6 +117,85 @@ public partial class MainWindow : Window
         {
             System.Windows.MessageBox.Show($"Startup Error: {ex.Message}\n{ex.StackTrace}", "Critical Error", MessageBoxButton.OK, MessageBoxImage.Error);
             System.Windows.Application.Current.Shutdown();
+        }
+    }
+
+    private void OnRendering(object? sender, EventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || !vm.IsExpanded || !_isVelocityScrollingEnabled) return;
+
+        var now = DateTime.Now;
+        var dt = (now - _lastUpdateTime).TotalSeconds;
+        _lastUpdateTime = now;
+
+        // Limit dt to avoid huge jumps after pause/lag
+        if (dt > 0.1) dt = 0.1;
+
+        // US-022: Manual scroll override (suspend programmatic velocity for 500ms)
+        if ((now - _lastManualScrollTime).TotalMilliseconds < 500)
+        {
+            _currentVelocity = 0; 
+            return;
+        }
+
+        // US-021: Velocity Calculation
+        double targetVelocity = 0;
+        if (vm.CurrentWpm > 0 && vm.IsReading)
+        {
+            // Base speed: Heuristic derived from font size
+            double pxPerWord = (vm.CurrentFontSize / 24.0) * 14.0; 
+            targetVelocity = (vm.CurrentWpm / 60.0) * pxPerWord;
+
+            // Catch-up logic: Try to keep active segment at eye-line (55px from top)
+            if (vm.CurrentSegmentIndex >= 0)
+            {
+                try
+                {
+                    var container = ScriptList.ItemContainerGenerator.ContainerFromIndex(vm.CurrentSegmentIndex) as FrameworkElement;
+                    if (container != null)
+                    {
+                        var transform = container.TransformToVisual(ScriptList);
+                        var position = transform.Transform(new System.Windows.Point(0, 0));
+                        var currentOffset = ScriptScrollViewer.VerticalOffset;
+                        var eyeLinePosition = position.Y - 55; // Offset relative to ScriptList
+                        
+                        double error = eyeLinePosition - currentOffset;
+                        
+                        // Apply corrective velocity if we are off the eye-line
+                        if (Math.Abs(error) > 2)
+                        {
+                            // Close gap smoothly
+                            targetVelocity += error * 0.8; 
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+        else
+        {
+            // Velocity decay when speech stops
+            targetVelocity = 0;
+        }
+
+        // Smooth velocity transition (acceleration/deceleration)
+        double accel = (targetVelocity > _currentVelocity) ? 200 : 400; 
+        if (Math.Abs(targetVelocity - _currentVelocity) < 1)
+        {
+            _currentVelocity = targetVelocity;
+        }
+        else
+        {
+            _currentVelocity += Math.Sign(targetVelocity - _currentVelocity) * accel * dt;
+        }
+
+        if (Math.Abs(_currentVelocity) > 0.1)
+        {
+            double newOffset = ScriptScrollViewer.VerticalOffset + (_currentVelocity * dt);
+            var maxOffset = Math.Max(0, ScriptScrollViewer.ExtentHeight - ScriptScrollViewer.ActualHeight);
+            newOffset = Math.Max(0, Math.Min(newOffset, maxOffset));
+            
+            ScriptScrollViewer.ScrollToVerticalOffset(newOffset);
         }
     }
 
@@ -277,6 +365,14 @@ public partial class MainWindow : Window
                 var maxOffset = Math.Max(0, ScriptScrollViewer.ExtentHeight - ScriptScrollViewer.ActualHeight);
                 targetOffset = Math.Max(0, Math.Min(targetOffset, maxOffset));
 
+                // If we are in adaptive mode, the OnRendering loop will glide us there via catch-up logic.
+                // We only jump if WPM is 0 (first start) or it's a significant leap.
+                if (DataContext is MainViewModel vm && vm.CurrentWpm > 0)
+                {
+                    double diff = Math.Abs(ScriptScrollViewer.VerticalOffset - targetOffset);
+                    if (diff < 200) return; // Let velocity catch up naturally
+                }
+
                 AnimateScroll(targetOffset);
             }
             catch { }
@@ -300,6 +396,8 @@ public partial class MainWindow : Window
     {
         if (!e.Handled)
         {
+            _lastManualScrollTime = DateTime.Now;
+
             // Sync current offset if we've been scrolling programmatically
             if (Math.Abs(_targetManualOffset - ScriptScrollViewer.VerticalOffset) > 100)
                 _targetManualOffset = ScriptScrollViewer.VerticalOffset;
