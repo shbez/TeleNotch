@@ -59,6 +59,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private int _audioLevel;
 
     [ObservableProperty]
+    private bool _isAudioActive;
+
+    [ObservableProperty]
     private int _currentFontSize = 24;
 
     [ObservableProperty]
@@ -103,6 +106,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _speechEngine.AudioLevelUpdated += (s, e) => 
             {
                 AudioLevel = e.AudioLevel;
+                IsAudioActive = AudioLevel > 0;
                 // If we are hearing something (even if not recognized yet), we are reading
                 if (AudioLevel > 1) IsReading = true;
                 else if (AudioLevel == 0 && !StatusMessage.StartsWith("Hearing:")) IsReading = false;

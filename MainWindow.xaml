@@ -26,7 +26,7 @@
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
                         <Setter Property="Foreground" Value="White"/>
-                        <Setter Property="Opacity" Value="0.3"/>
+                        <Setter Property="Opacity" Value="0.8"/>
                         <Setter Property="FontWeight" Value="Normal"/>
                         <Setter Property="LayoutTransform">
                             <Setter.Value>
@@ -48,6 +48,11 @@
                                 <Setter Property="Foreground" Value="Gray"/>
                                 <Setter Property="Opacity" Value="0.2"/>
                                 <Setter Property="FontWeight" Value="Normal"/>
+                                <Setter Property="LayoutTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="0.95" ScaleY="0.95"/>
+                                    </Setter.Value>
+                                </Setter>
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
@@ -157,10 +162,10 @@
                            Margin="40,55,40,0"
                            Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}"/>
 
-                <!-- Status Overlay (Always visible at very bottom) -->
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="5">
-                    <StackPanel.Style>
-                        <Style TargetType="StackPanel">
+                <!-- Status Overlay (Corner Indicators) -->
+                <Grid VerticalAlignment="Bottom" Height="30" Margin="15,0,15,8">
+                    <Grid.Style>
+                        <Style TargetType="Grid">
                             <Setter Property="Opacity" Value="1.0"/>
                             <Style.Triggers>
                                 <MultiDataTrigger>
@@ -194,33 +199,49 @@
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
-                    </StackPanel.Style>
-                    <ProgressBar Value="{Binding AudioLevel}" 
-                                 Width="25" Height="2" 
-                                 VerticalAlignment="Center" 
-                                 Foreground="Lime" Background="#22FFFFFF" 
-                                 BorderThickness="0" Margin="0,0,8,0"/>
-                    <TextBlock Text="{Binding CurrentWpm, StringFormat=WPM: {0}}" 
-                               Foreground="Cyan" 
-                               FontSize="8" 
-                               FontWeight="Bold"
-                               VerticalAlignment="Center"
-                               Margin="0,0,8,0">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
+                    </Grid.Style>
+
+                    <!-- Left: Audio Presence Dot (Centered in Left Arc) -->
+                    <Ellipse x:Name="AudioDot" HorizontalAlignment="Left" VerticalAlignment="Center"
+                             Width="7" Height="7" Fill="Lime" Margin="5,2,0,0">
+                        <Ellipse.Style>
+                            <Style TargetType="Ellipse">
+                                <Setter Property="Visibility" Value="Collapsed"/>
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding CurrentWpm}" Value="0">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    <DataTrigger Binding="{Binding IsAudioActive}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible"/>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                    <TextBlock Text="{Binding StatusMessage}" 
-                               Foreground="#88FFFFFF" 
-                               FontSize="8"
-                               VerticalAlignment="Center"/>
-                </StackPanel>
+                        </Ellipse.Style>
+                    </Ellipse>
+
+                    <!-- Right: WPM and Waveform Symbol (Centered in Right Arc) -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,5,0">
+                        <!-- Modern Waveform Path -->
+                        <Path Data="M 0,4 L 1,4 L 1,6 L 2,6 L 2,2 L 3,2 L 3,8 L 4,8 L 4,4 L 5,4 L 5,7 L 6,7 L 6,3 L 7,3 L 7,5 L 8,5" 
+                              Stroke="#FF006400" StrokeThickness="1.5" 
+                              Width="14" Height="14" Stretch="Uniform" 
+                              Margin="0,0,6,0" VerticalAlignment="Center"/>
+                        
+                        <TextBlock Text="{Binding CurrentWpm, StringFormat=WPM {0}}" 
+                                   Foreground="#FF006400" 
+                                   FontSize="11" 
+                                   FontFamily="Segoe UI"
+                                   FontWeight="Bold"
+                                   VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding CurrentWpm}" Value="0">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </Grid>
 
                 <!-- Settings Button (Minimalist - appears on hover stationarity) -->
                 <StackPanel VerticalAlignment="Top" HorizontalAlignment="Right" Margin="15,8">
