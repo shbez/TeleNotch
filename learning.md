@@ -17,3 +17,10 @@
 - Windows 11 `DwmSetWindowAttribute` (attribute 38) allows enabling system backdrops like Mica or Acrylic on WPF windows, but it requires the window background to be `Transparent` and `AllowsTransparency` to be `True`.
 - Animating a WPF Window's `Height` and `Width` simultaneously can cause stuttering if the content layout is complex; using `DispatcherPriority.Background` for layout-dependent logic helps mitigate this.
 - Centering a window during a width animation can be achieved by subscribing to the `CurrentTimeInvalidated` or `Changed` event of the `DoubleAnimation` and recalculating `this.Left`.
+- `SetWindowDisplayAffinity` with `WDA_EXCLUDEFROMCAPTURE` (0x00000011) can be used to make a window invisible to screen capture tools (Zoom, Teams, OBS) while remaining visible to the user.
+- WPF's `MultiDataTrigger` combined with `Storyboard` animations allows for complex UI state transitions (like Zen Mode fading) directly in XAML.
+- Custom `AnimationTimeline` implementations (e.g., `CornerRadiusAnimation`) are necessary when you need to animate properties that are not `DependencyProperty` themselves but are part of a non-primitive struct like `CornerRadius`.
+- `DoubleAnimation` will throw a `System.InvalidOperationException` if the `From` or `To` values are `NaN`, which often happens if `Width` or `Height` are set to `Auto` or managed by bindings. Using `ActualWidth`/`ActualHeight` as a fallback for the `From` value prevents this crash.
+- When using both `System.Windows` and `System.Windows.Forms` namespaces, ambiguous references for types like `Point` and `MouseEventArgs` must be resolved using fully qualified names.
+- Splitting script text into smaller, fixed-word chunks (e.g., 6 words) after initial sentence splitting results in a much more granular and natural-feeling scrolling experience.
+- Accumulating mouse wheel deltas into a target offset variable and animating to that target (rather than setting it directly) creates a "fluid" manual scrolling feel that matches programmatic scrolling.
