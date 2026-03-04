@@ -13,6 +13,8 @@ public partial class MainWindow : Window
 {
     private const int GWL_EXSTYLE = -20;
     private const int WS_EX_TRANSPARENT = 0x00000020;
+    private const uint WDA_NONE = 0x00000000;
+    private const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
 
     [DllImport("user32.dll")]
     private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
@@ -20,9 +22,19 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
+
     private readonly System.Windows.Threading.DispatcherTimer? _settingsTimer;
     private readonly System.Windows.Threading.DispatcherTimer? _collapseTimer;
     private System.Windows.Forms.NotifyIcon? _notifyIcon;
+    private double _targetManualOffset = 0;
+
+    // Resize state
+    private bool _isResizing;
+    private System.Windows.Point _resizeStartPoint;
+    private double _startWidth;
+    private bool _isLeftResize;
 
     public MainWindow()
     {
@@ -38,6 +50,9 @@ public partial class MainWindow : Window
             this.Closed += MainWindow_Closed;
             this.PreviewMouseWheel += MainWindow_PreviewMouseWheel;
             
+            // Re-evaluate corners when window moves (Top == 0 check)
+            this.LocationChanged += (s, e) => AnimateIsland(viewModel.IsExpanded);
+
             // Hover Triggers
             this.MouseEnter += (s, e) => 
             {
@@ -138,6 +153,11 @@ public partial class MainWindow : Window
             SetGhostMode(viewModel.IsGhostMode);
         }
 
+        if (e.PropertyName == nameof(MainViewModel.IsStealthMode))
+        {
+            SetStealthMode(viewModel.IsStealthMode);
+        }
+
         if (e.PropertyName == nameof(MainViewModel.AudioLevel))
         {
             if (viewModel.AudioLevel > 1) // Lower threshold to catch soft speech
@@ -189,17 +209,47 @@ public partial class MainWindow : Window
 
     private void AnimateIsland(bool expanded)
     {
-        double targetHeight = expanded ? 250 : 75; // Increased expanded height for more text room
-        double targetWidth = expanded ? 600 : 250;
+        if (DataContext is not MainViewModel vm) return;
+
+        double targetHeight = expanded ? 250 : 32; 
+        double targetWidth = expanded ? vm.IslandExpandedWidth : 180;
+        double targetRadius = expanded ? 30 : 16;
+
+        // Notch logic: square top corners if flush to top of screen
+        double topRadius = (this.Top <= 0) ? 0 : targetRadius;
 
         var duration = TimeSpan.FromMilliseconds(500);
         var easing = new BackEase { Amplitude = 0.3, EasingMode = EasingMode.EaseInOut };
 
-        var hAnim = new DoubleAnimation { To = targetHeight, Duration = duration, EasingFunction = easing };
-        var wAnim = new DoubleAnimation { To = targetWidth, Duration = duration, EasingFunction = easing };
+        // Explicitly set From to avoid NaN issues when Width/Height are bound or not set
+        var currentHeight = double.IsNaN(MainPillBorder.Height) ? MainPillBorder.ActualHeight : MainPillBorder.Height;
+        var currentWidth = double.IsNaN(MainPillBorder.Width) ? MainPillBorder.ActualWidth : MainPillBorder.Width;
 
+        var hAnim = new DoubleAnimation 
+        { 
+            From = currentHeight,
+            To = targetHeight, 
+            Duration = duration, 
+            EasingFunction = easing 
+        };
+        var wAnim = new DoubleAnimation 
+        { 
+            From = currentWidth,
+            To = targetWidth, 
+            Duration = duration, 
+            EasingFunction = easing 
+        };
+        
         MainPillBorder.BeginAnimation(Border.HeightProperty, hAnim);
         MainPillBorder.BeginAnimation(Border.WidthProperty, wAnim);
+
+        var rAnim = new CornerRadiusAnimation 
+        { 
+            To = new CornerRadius(topRadius, topRadius, targetRadius, targetRadius), 
+            Duration = duration, 
+            EasingFunction = easing 
+        };
+        MainPillBorder.BeginAnimation(Border.CornerRadiusProperty, rAnim);
     }
 
     private void ScrollToActiveSegment(int index)
@@ -233,12 +283,12 @@ public partial class MainWindow : Window
         }), System.Windows.Threading.DispatcherPriority.Render);
     }
 
-    private void AnimateScroll(double targetOffset)
+    private void AnimateScroll(double targetOffset, double seconds = 1.0)
     {
         var animation = new DoubleAnimation
         {
             To = targetOffset,
-            Duration = TimeSpan.FromSeconds(1),
+            Duration = TimeSpan.FromSeconds(seconds),
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
         };
 
@@ -250,11 +300,17 @@ public partial class MainWindow : Window
     {
         if (!e.Handled)
         {
-            var scrollAmount = e.Delta > 0 ? -48 : 48;
-            var target = ScriptScrollViewer.VerticalOffset + scrollAmount;
+            // Sync current offset if we've been scrolling programmatically
+            if (Math.Abs(_targetManualOffset - ScriptScrollViewer.VerticalOffset) > 100)
+                _targetManualOffset = ScriptScrollViewer.VerticalOffset;
+
+            var scrollAmount = e.Delta > 0 ? -96 : 96; // Two standard lines approx
+            _targetManualOffset += scrollAmount;
+            
             var maxOffset = Math.Max(0, ScriptScrollViewer.ExtentHeight - ScriptScrollViewer.ActualHeight);
-            target = Math.Max(0, Math.Min(target, maxOffset));
-            ScriptScrollViewer.ScrollToVerticalOffset(target);
+            _targetManualOffset = Math.Max(0, Math.Min(_targetManualOffset, maxOffset));
+
+            AnimateScroll(_targetManualOffset, 0.4); // Faster, responsive smooth scroll
             e.Handled = true;
         }
     }
@@ -270,6 +326,49 @@ public partial class MainWindow : Window
     private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton == MouseButton.Left) this.DragMove();
+    }
+
+    private void ResizeHandle_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || !vm.IsExpanded) return;
+
+        _isResizing = true;
+        _resizeStartPoint = e.GetPosition(this);
+        _startWidth = vm.IslandExpandedWidth;
+        _isLeftResize = (sender == LeftResizeHandle);
+
+        ((UIElement)sender).CaptureMouse();
+        e.Handled = true;
+    }
+
+    protected override void OnMouseMove(System.Windows.Input.MouseEventArgs e)
+    {
+        if (_isResizing && DataContext is MainViewModel vm)
+        {
+            var currentPoint = e.GetPosition(this);
+            double diff = currentPoint.X - _resizeStartPoint.X;
+
+            // Since it's centered, we double the diff if we want it to expand symmetrically
+            // or just adjust the single width property and it remains centered due to HorizontalAlignment="Center"
+            double newWidth;
+            if (_isLeftResize)
+                newWidth = _startWidth - (diff * 2);
+            else
+                newWidth = _startWidth + (diff * 2);
+
+            vm.IslandExpandedWidth = Math.Max(250, Math.Min(1200, newWidth));
+        }
+        base.OnMouseMove(e);
+    }
+
+    protected override void OnMouseUp(MouseButtonEventArgs e)
+    {
+        if (_isResizing)
+        {
+            _isResizing = false;
+            ReleaseMouseCapture();
+        }
+        base.OnMouseUp(e);
     }
 
     private void MainWindow_Closed(object? sender, EventArgs e)
@@ -298,6 +397,12 @@ public partial class MainWindow : Window
             this.Opacity = 1.0;
         }
     }
+
+    private void SetStealthMode(bool enable)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        SetWindowDisplayAffinity(hwnd, enable ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
+    }
 }
 
 public class ScrollViewerAnimator : FrameworkElement
@@ -317,5 +422,48 @@ public class ScrollViewerAnimator : FrameworkElement
     {
         get => (double)GetValue(VerticalOffsetProperty);
         set => SetValue(VerticalOffsetProperty, value);
+    }
+}
+
+public class CornerRadiusAnimation : AnimationTimeline
+{
+    public override Type TargetPropertyType => typeof(CornerRadius);
+
+    public CornerRadius? From
+    {
+        get => (CornerRadius?)GetValue(FromProperty);
+        set => SetValue(FromProperty, value);
+    }
+    public static readonly DependencyProperty FromProperty = DependencyProperty.Register("From", typeof(CornerRadius?), typeof(CornerRadiusAnimation));
+
+    public CornerRadius? To
+    {
+        get => (CornerRadius?)GetValue(ToProperty);
+        set => SetValue(ToProperty, value);
+    }
+    public static readonly DependencyProperty ToProperty = DependencyProperty.Register("To", typeof(CornerRadius?), typeof(CornerRadiusAnimation));
+
+    public IEasingFunction EasingFunction
+    {
+        get => (IEasingFunction)GetValue(EasingFunctionProperty);
+        set => SetValue(EasingFunctionProperty, value);
+    }
+    public static readonly DependencyProperty EasingFunctionProperty = DependencyProperty.Register("EasingFunction", typeof(IEasingFunction), typeof(CornerRadiusAnimation));
+
+    protected override Freezable CreateInstanceCore() => new CornerRadiusAnimation();
+
+    public override object GetCurrentValue(object defaultOriginValue, object defaultDestinationValue, AnimationClock animationClock)
+    {
+        double progress = animationClock.CurrentProgress ?? 0;
+        if (EasingFunction != null) progress = EasingFunction.Ease(progress);
+
+        CornerRadius from = From ?? (CornerRadius)defaultOriginValue;
+        CornerRadius to = To ?? (CornerRadius)defaultDestinationValue;
+
+        return new CornerRadius(
+            from.TopLeft + (to.TopLeft - from.TopLeft) * progress,
+            from.TopRight + (to.TopRight - from.TopRight) * progress,
+            from.BottomRight + (to.BottomRight - from.BottomRight) * progress,
+            from.BottomLeft + (to.BottomLeft - from.BottomLeft) * progress);
     }
 }

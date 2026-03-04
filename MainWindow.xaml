@@ -26,7 +26,7 @@
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
                         <Setter Property="Foreground" Value="White"/>
-                        <Setter Property="Opacity" Value="0.4"/>
+                        <Setter Property="Opacity" Value="0.6"/>
                         <Setter Property="FontWeight" Value="Normal"/>
                         <Setter Property="LayoutTransform">
                             <Setter.Value>
@@ -35,8 +35,9 @@
                         </Setter>
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                <Setter Property="Foreground" Value="White"/>
+                                <Setter Property="Foreground" Value="Yellow"/>
                                 <Setter Property="Opacity" Value="1.0"/>
+                                <Setter Property="FontWeight" Value="Bold"/>
                                 <Setter Property="LayoutTransform">
                                     <Setter.Value>
                                         <ScaleTransform ScaleX="1.1" ScaleY="1.1"/>
@@ -45,10 +46,10 @@
                             </DataTrigger>
                             <DataTrigger Binding="{Binding IsCompleted}" Value="True">
                                 <Setter Property="Foreground" Value="Gray"/>
-                                <Setter Property="Opacity" Value="0.1"/>
+                                <Setter Property="Opacity" Value="0.2"/>
                                 <Setter Property="LayoutTransform">
                                     <Setter.Value>
-                                        <ScaleTransform ScaleX="0.75" ScaleY="0.75"/>
+                                        <ScaleTransform ScaleX="0.9" ScaleY="0.9"/>
                                     </Setter.Value>
                                 </Setter>
                             </DataTrigger>
@@ -84,6 +85,12 @@
                 <MenuItem Header="Ghost Mode (Esc to exit)" 
                           IsCheckable="True" 
                           IsChecked="{Binding IsGhostMode}"/>
+                <MenuItem Header="Stealth Mode (Screen Share Protection)" 
+                          IsCheckable="True" 
+                          IsChecked="{Binding IsStealthMode}"/>
+                <MenuItem Header="Zen Mode (Auto-Hide UI)" 
+                          IsCheckable="True" 
+                          IsChecked="{Binding IsZenMode}"/>
                 <MenuItem Header="Reset Script" Command="{Binding ResetScriptCommand}"/>
                 <MenuItem Header="Exit" Command="{Binding ExitApplicationCommand}"/>
             </ContextMenu>
@@ -91,35 +98,56 @@
 
         <!-- Centered Container for the Island -->
         <Grid VerticalAlignment="Top" HorizontalAlignment="Center">
+            <!-- Invisible Resize Handles (Left/Right) -->
+            <Grid x:Name="ResizeGrid" HorizontalAlignment="Center" Width="{Binding IslandExpandedWidth}">
+                <Rectangle x:Name="LeftResizeHandle" 
+                           Width="10" HorizontalAlignment="Left" Margin="-5,0,0,0"
+                           Fill="Transparent" Cursor="SizeWE"
+                           PreviewMouseDown="ResizeHandle_MouseDown"
+                           Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}"/>
+                <Rectangle x:Name="RightResizeHandle" 
+                           Width="10" HorizontalAlignment="Right" Margin="0,0,-5,0"
+                           Fill="Transparent" Cursor="SizeWE"
+                           PreviewMouseDown="ResizeHandle_MouseDown"
+                           Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}"/>
+            </Grid>
+
             <!-- The Actual Dynamic Island Pill -->
             <Border x:Name="MainPillBorder" 
                     CornerRadius="30" 
-                    Background="#F2111111" 
-                    BorderBrush="#44FFFFFF"
-                    BorderThickness="1.5"
-                    Height="75" Width="250"
+                    Background="#FF000000" 
+                    BorderThickness="0"
+                    Height="75" Width="{Binding IslandExpandedWidth}"
                     Margin="0,-5,0,0"> <!-- Tuck top edge under bezel -->
                 
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="20" Opacity="0.4" ShadowDepth="3"/>
-                </Border.Effect>
-
                 <Grid x:Name="MainGrid">
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Setter Property="Opacity" Value="1.0"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsExpanded}" Value="False">
+                                    <Setter Property="Opacity" Value="0.0"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
                     <!-- Script Content -->
                 <ScrollViewer x:Name="ScriptScrollViewer" 
                               VerticalScrollBarVisibility="Hidden" 
                               HorizontalScrollBarVisibility="Disabled"
-                              Margin="20,5,20,35"
+                              Margin="20,5,20,25"
                               IsHitTestVisible="False"> 
                     <ScrollViewer.OpacityMask>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                             <GradientStop Color="Transparent" Offset="0"/>
-                            <GradientStop Color="Black" Offset="0.15"/>
-                            <GradientStop Color="Black" Offset="0.6"/>
-                            <GradientStop Color="Transparent" Offset="0.95"/>
+                            <GradientStop Color="Black" Offset="0.1"/>
+                            <GradientStop Color="Black" Offset="0.9"/>
+                            <GradientStop Color="Transparent" Offset="1.0"/>
                         </LinearGradientBrush>
                     </ScrollViewer.OpacityMask>
-                    <ItemsControl x:Name="ScriptList" ItemsSource="{Binding Segments}">
+                    <ItemsControl x:Name="ScriptList" 
+                                  ItemsSource="{Binding Segments}"
+                                  Padding="0,60,0,100">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <StackPanel IsItemsHost="True"/>
@@ -135,6 +163,42 @@
 
                 <!-- Status Overlay (Always visible at very bottom) -->
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="5">
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
+                            <Setter Property="Opacity" Value="1.0"/>
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsZenMode}" Value="True"/>
+                                        <Condition Binding="{Binding IsReading}" Value="True"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <MultiDataTrigger.EnterActions>
+                                        <BeginStoryboard x:Name="FadeOutStatus">
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.5"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </MultiDataTrigger.EnterActions>
+                                    <MultiDataTrigger.ExitActions>
+                                        <BeginStoryboard x:Name="FadeInStatus">
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.3"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </MultiDataTrigger.ExitActions>
+                                </MultiDataTrigger>
+                                <DataTrigger Binding="{Binding IsMouseOver, ElementName=MainPillBorder}" Value="True">
+                                    <DataTrigger.EnterActions>
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.2"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </DataTrigger.EnterActions>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
                     <ProgressBar Value="{Binding AudioLevel}" 
                                  Width="25" Height="2" 
                                  VerticalAlignment="Center" 
@@ -148,6 +212,42 @@
 
                 <!-- Settings Button (Minimalist - appears on hover stationarity) -->
                 <StackPanel VerticalAlignment="Top" HorizontalAlignment="Right" Margin="15,8">
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
+                            <Setter Property="Opacity" Value="1.0"/>
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsZenMode}" Value="True"/>
+                                        <Condition Binding="{Binding IsReading}" Value="True"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <MultiDataTrigger.EnterActions>
+                                        <BeginStoryboard x:Name="FadeOutSettings">
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.5"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </MultiDataTrigger.EnterActions>
+                                    <MultiDataTrigger.ExitActions>
+                                        <BeginStoryboard x:Name="FadeInSettings">
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.3"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </MultiDataTrigger.ExitActions>
+                                </MultiDataTrigger>
+                                <DataTrigger Binding="{Binding IsMouseOver, ElementName=MainPillBorder}" Value="True">
+                                    <DataTrigger.EnterActions>
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.2"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </DataTrigger.EnterActions>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
                     <CheckBox x:Name="GhostModeToggle" 
                               Content="Ghost" 
                               IsChecked="{Binding IsGhostMode}"

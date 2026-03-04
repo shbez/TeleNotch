@@ -35,6 +35,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private bool _isGhostMode;
 
     [ObservableProperty]
+    private bool _isStealthMode;
+
+    [ObservableProperty]
+    private bool _isZenMode = true;
+
+    [ObservableProperty]
+    private bool _isReading;
+
+    [ObservableProperty]
+    private double _islandExpandedWidth = 600;
+
+    [ObservableProperty]
     private string _statusMessage = "Initializing...";
 
     [ObservableProperty]
@@ -77,8 +89,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
             
             _speechEngine.SpeechRecognized += OnSpeechRecognized;
             _speechEngine.SpeechHypothesized += OnSpeechHypothesized;
-            _speechEngine.SpeechDetected += (s, e) => IsExpanded = true; 
-            _speechEngine.AudioLevelUpdated += (s, e) => AudioLevel = e.AudioLevel;
+            _speechEngine.SpeechDetected += (s, e) => 
+            {
+                IsExpanded = true;
+                IsReading = true;
+            };
+            _speechEngine.AudioLevelUpdated += (s, e) => 
+            {
+                AudioLevel = e.AudioLevel;
+                // If we are hearing something (even if not recognized yet), we are reading
+                if (AudioLevel > 1) IsReading = true;
+                else if (AudioLevel == 0 && !StatusMessage.StartsWith("Hearing:")) IsReading = false;
+            };
             
             StatusMessage = $"Ready: {bestMatch.Name} ({bestMatch.Culture.Name})";
         }
@@ -142,13 +164,29 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void ParseScriptIntoSegments(string text)
     {
+        // Split by punctuation first to get rough sentences
         var rawSegments = Regex.Split(text, @"(?<=[.!?])\s+|\r?\n");
         
         Segments.Clear();
         foreach (var raw in rawSegments)
         {
             var trimmed = raw.Trim();
-            if (!string.IsNullOrWhiteSpace(trimmed) && trimmed.Length > 1)
+            if (string.IsNullOrWhiteSpace(trimmed) || trimmed.Length <= 1) continue;
+
+            // Further split long segments into smaller chunks (approx 4-6 words) for "word-level" feel
+            var words = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length > 8)
+            {
+                for (int i = 0; i < words.Length; i += 6)
+                {
+                    var chunk = string.Join(" ", words.Skip(i).Take(6));
+                    if (!string.IsNullOrWhiteSpace(chunk))
+                    {
+                        Segments.Add(new ScriptSegment(chunk));
+                    }
+                }
+            }
+            else
             {
                 Segments.Add(new ScriptSegment(trimmed));
             }
