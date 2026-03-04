@@ -109,7 +109,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             {
                 AudioLevel = e.AudioLevel;
                 IsAudioActive = AudioLevel > 0;
-                // If we are hearing something (even if not recognized yet), we are reading
                 if (AudioLevel > 1) IsReading = true;
                 else if (AudioLevel == 0 && !StatusMessage.StartsWith("Hearing:")) IsReading = false;
             };
@@ -137,7 +136,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        // Improved WPM Calculation using Audio Timestamps from the Result
         if (e.Result.Words.Count > 1 && e.Result.Audio != null)
         {
             double durationSeconds = e.Result.Audio.Duration.TotalSeconds;
@@ -155,7 +153,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
         }
 
-        // Expand when we hear anything recognized from the script
         IsExpanded = true;
 
         var recognizedText = e.Result.Text.ToLower();
@@ -195,7 +192,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void ParseScriptIntoSegments(string text)
     {
-        // Split by punctuation first to get rough sentences
         var rawSegments = Regex.Split(text, @"(?<=[.!?])\s+|\r?\n");
         
         Segments.Clear();
@@ -204,7 +200,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var trimmed = raw.Trim();
             if (string.IsNullOrWhiteSpace(trimmed) || trimmed.Length <= 1) continue;
 
-            // Further split long segments into smaller chunks (approx 4-6 words) for "word-level" feel
             var words = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (words.Length > 8)
             {
@@ -240,7 +235,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _speechEngine.RecognizeAsyncStop();
             _speechEngine.UnloadAllGrammars();
 
-            // Only load the next 10 segments to improve accuracy and ensure forward progress
             int startIndex = Math.Max(0, CurrentSegmentIndex);
             var phraseList = Segments.Skip(startIndex)
                                      .Take(10)
@@ -269,11 +263,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private string CleanForSpeech(string text)
     {
-        // Remove text inside parentheses (stage directions)
         var cleaned = Regex.Replace(text, @"\(.*?\)", "");
-        // Remove punctuation/special characters but keep words
         cleaned = Regex.Replace(cleaned, @"[^\w\s]", " ");
-        // Collapse whitespace
         return Regex.Replace(cleaned, @"\s+", " ").Trim();
     }
 

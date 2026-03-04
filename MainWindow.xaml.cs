@@ -30,13 +30,11 @@ public partial class MainWindow : Window
     private System.Windows.Forms.NotifyIcon? _notifyIcon;
     private double _targetManualOffset = 0;
 
-    // Velocity Scrolling State
     private double _currentVelocity = 0; // px/sec
     private DateTime _lastUpdateTime = DateTime.Now;
     private DateTime _lastManualScrollTime = DateTime.MinValue;
     private bool _isVelocityScrollingEnabled = true;
 
-    // Resize state
     private bool _isResizing;
     private System.Windows.Point _resizeStartPoint;
     private double _startWidth;
@@ -56,13 +54,10 @@ public partial class MainWindow : Window
             this.Closed += MainWindow_Closed;
             this.PreviewMouseWheel += MainWindow_PreviewMouseWheel;
             
-            // Continuous Scroll Loop
             CompositionTarget.Rendering += OnRendering;
 
-            // Re-evaluate corners when window moves (Top == 0 check)
             this.LocationChanged += (s, e) => AnimateIsland(viewModel.IsExpanded);
 
-            // Hover Triggers
             this.MouseEnter += (s, e) => 
             {
                 if (viewModel.IsGhostMode) return;
@@ -72,7 +67,6 @@ public partial class MainWindow : Window
             this.MouseLeave += (s, e) => 
             { 
                 if (viewModel.IsGhostMode) return;
-                // Delay the collapse so user has time to read
                 _collapseTimer?.Start();
                 
                 viewModel.IsSettingsVisible = false;
@@ -82,14 +76,12 @@ public partial class MainWindow : Window
             this.MouseMove += (s, e) =>
             {
                 if (viewModel.IsGhostMode) return;
-                // Reset settings timer on move
                 if (viewModel.IsSettingsVisible) return;
                 
                 _settingsTimer?.Stop();
                 if (viewModel.IsExpanded) _settingsTimer?.Start();
             };
 
-            // Setup Timer for Settings (Stationary check)
             _settingsTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
             _settingsTimer.Tick += (s, e) =>
             {
@@ -97,11 +89,9 @@ public partial class MainWindow : Window
                 _settingsTimer.Stop();
             };
 
-            // Setup Timer for Collapse (3s delay)
             _collapseTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             _collapseTimer.Tick += (s, e) =>
             {
-                // Only collapse if we are quiet AND mouse is away
                 if (viewModel.AudioLevel <= 3 && !this.IsMouseOver)
                 {
                     viewModel.IsExpanded = false;
@@ -128,25 +118,20 @@ public partial class MainWindow : Window
         var dt = (now - _lastUpdateTime).TotalSeconds;
         _lastUpdateTime = now;
 
-        // Limit dt to avoid huge jumps after pause/lag
         if (dt > 0.1) dt = 0.1;
 
-        // US-022: Manual scroll override (suspend programmatic velocity for 500ms)
         if ((now - _lastManualScrollTime).TotalMilliseconds < 500)
         {
             _currentVelocity = 0; 
             return;
         }
 
-        // US-021: Velocity Calculation
         double targetVelocity = 0;
         if (vm.CurrentWpm > 0 && vm.IsReading)
         {
-            // Base speed: Heuristic derived from font size
             double pxPerWord = (vm.CurrentFontSize / 24.0) * 14.0; 
             targetVelocity = (vm.CurrentWpm / 60.0) * pxPerWord;
 
-            // Catch-up logic: Try to keep active segment at eye-line (55px from top)
             if (vm.CurrentSegmentIndex >= 0)
             {
                 try
@@ -157,14 +142,12 @@ public partial class MainWindow : Window
                         var transform = container.TransformToVisual(ScriptList);
                         var position = transform.Transform(new System.Windows.Point(0, 0));
                         var currentOffset = ScriptScrollViewer.VerticalOffset;
-                        var eyeLinePosition = position.Y - 55; // Offset relative to ScriptList
+                        var eyeLinePosition = position.Y - 55;
                         
                         double error = eyeLinePosition - currentOffset;
                         
-                        // Apply corrective velocity if we are off the eye-line
                         if (Math.Abs(error) > 2)
                         {
-                            // Close gap smoothly
                             targetVelocity += error * 0.8; 
                         }
                     }
@@ -174,11 +157,9 @@ public partial class MainWindow : Window
         }
         else
         {
-            // Velocity decay when speech stops
             targetVelocity = 0;
         }
 
-        // Smooth velocity transition (acceleration/deceleration)
         double accel = (targetVelocity > _currentVelocity) ? 200 : 400; 
         if (Math.Abs(targetVelocity - _currentVelocity) < 1)
         {
@@ -303,13 +284,11 @@ public partial class MainWindow : Window
         double targetWidth = expanded ? vm.IslandExpandedWidth : 180;
         double targetRadius = expanded ? 30 : 16;
 
-        // Notch logic: square top corners if flush to top of screen
         double topRadius = (this.Top <= 0) ? 0 : targetRadius;
 
         var duration = TimeSpan.FromMilliseconds(500);
         var easing = new BackEase { Amplitude = 0.3, EasingMode = EasingMode.EaseInOut };
 
-        // Explicitly set From to avoid NaN issues when Width/Height are bound or not set
         var currentHeight = double.IsNaN(MainPillBorder.Height) ? MainPillBorder.ActualHeight : MainPillBorder.Height;
         var currentWidth = double.IsNaN(MainPillBorder.Width) ? MainPillBorder.ActualWidth : MainPillBorder.Width;
 
@@ -344,7 +323,6 @@ public partial class MainWindow : Window
     {
         if (index < 0 || index >= ScriptList.Items.Count) return;
 
-        // Use Render priority to ensure the ScaleTransform from the DataTrigger is applied before measuring
         Dispatcher.BeginInvoke(new Action(() =>
         {
             try
@@ -358,19 +336,15 @@ public partial class MainWindow : Window
                 var transform = container.TransformToVisual(ScriptList);
                 var position = transform.Transform(new System.Windows.Point(0, 0));
 
-                // Anchor the TOP of the segment to fixed 50px from top of ScrollViewer (eye-line guide)
-                // Guide is at 55px from top of Border, ScrollViewer starts at 5px. So 50px offset.
                 var targetOffset = position.Y - 50;
                 
                 var maxOffset = Math.Max(0, ScriptScrollViewer.ExtentHeight - ScriptScrollViewer.ActualHeight);
                 targetOffset = Math.Max(0, Math.Min(targetOffset, maxOffset));
 
-                // If we are in adaptive mode, the OnRendering loop will glide us there via catch-up logic.
-                // We only jump if WPM is 0 (first start) or it's a significant leap.
                 if (DataContext is MainViewModel vm && vm.CurrentWpm > 0)
                 {
                     double diff = Math.Abs(ScriptScrollViewer.VerticalOffset - targetOffset);
-                    if (diff < 200) return; // Let velocity catch up naturally
+                    if (diff < 200) return; 
                 }
 
                 AnimateScroll(targetOffset);
@@ -398,17 +372,16 @@ public partial class MainWindow : Window
         {
             _lastManualScrollTime = DateTime.Now;
 
-            // Sync current offset if we've been scrolling programmatically
             if (Math.Abs(_targetManualOffset - ScriptScrollViewer.VerticalOffset) > 100)
                 _targetManualOffset = ScriptScrollViewer.VerticalOffset;
 
-            var scrollAmount = e.Delta > 0 ? -96 : 96; // Two standard lines approx
+            var scrollAmount = e.Delta > 0 ? -96 : 96; 
             _targetManualOffset += scrollAmount;
             
             var maxOffset = Math.Max(0, ScriptScrollViewer.ExtentHeight - ScriptScrollViewer.ActualHeight);
             _targetManualOffset = Math.Max(0, Math.Min(_targetManualOffset, maxOffset));
 
-            AnimateScroll(_targetManualOffset, 0.4); // Faster, responsive smooth scroll
+            AnimateScroll(_targetManualOffset, 0.4); 
             e.Handled = true;
         }
     }
@@ -446,8 +419,6 @@ public partial class MainWindow : Window
             var currentPoint = e.GetPosition(this);
             double diff = currentPoint.X - _resizeStartPoint.X;
 
-            // Since it's centered, we double the diff if we want it to expand symmetrically
-            // or just adjust the single width property and it remains centered due to HorizontalAlignment="Center"
             double newWidth;
             if (_isLeftResize)
                 newWidth = _startWidth - (diff * 2);
@@ -487,7 +458,7 @@ public partial class MainWindow : Window
         if (enable)
         {
             SetWindowLong(hwnd, GWL_EXSTYLE, extendedStyle | WS_EX_TRANSPARENT);
-            this.Opacity = 0.7; // Brighter ghost mode for visibility
+            this.Opacity = 0.7; 
         }
         else
         {
