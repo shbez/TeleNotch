@@ -115,22 +115,19 @@ public partial class MainWindow : Window
         if (DataContext is not MainViewModel vm || !vm.IsExpanded || !_isVelocityScrollingEnabled) return;
 
         var now = DateTime.Now;
-        var dt = (now - _lastUpdateTime).TotalSeconds;
+        var dt = Math.Min((now - _lastUpdateTime).TotalSeconds, 0.033); // Cap at 30ms
         _lastUpdateTime = now;
-
-        if (dt > 0.1) dt = 0.1;
 
         if ((now - _lastManualScrollTime).TotalMilliseconds < 500)
         {
-            _currentVelocity = 0; 
+            _currentVelocity *= 0.9; // Smooth decay instead of hard stop
             return;
         }
 
         double targetVelocity = 0;
         if (vm.CurrentWpm > 0 && vm.IsReading)
         {
-            // Reduced base speed heuristic
-            double pxPerWord = (vm.CurrentFontSize / 24.0) * 12.0; 
+            double pxPerWord = (vm.CurrentFontSize / 24.0) * 12.0;
             targetVelocity = (vm.CurrentWpm / 60.0) * pxPerWord;
 
             if (vm.CurrentSegmentIndex >= 0)
@@ -144,42 +141,28 @@ public partial class MainWindow : Window
                         var position = transform.Transform(new System.Windows.Point(0, 0));
                         var currentOffset = ScriptScrollViewer.VerticalOffset;
                         
-                        // Dynamic Eye-line: 
-                        // If segment is NOT finalized (IsActive=false), target it lower (85px)
-                        // This prevents it from rushing to the focus zone too early.
                         var segment = vm.Segments[vm.CurrentSegmentIndex];
                         double eyeLineBuffer = segment.IsActive ? 55 : 85;
                         double eyeLinePosition = position.Y - eyeLineBuffer;
-                        
                         double error = eyeLinePosition - currentOffset;
                         
-                        // Apply gentler corrective velocity (0.3 instead of 0.8)
+                        // Damped spring model for smooth correction
                         if (Math.Abs(error) > 2)
                         {
-                            targetVelocity += error * 0.3; 
+                            double dampingFactor = 0.25; // Tunable smoothness
+                            targetVelocity += error * dampingFactor;
                         }
                     }
                 }
                 catch { }
             }
         }
-        else
-        {
-            // Smoothly decay target velocity when not reading
-            targetVelocity = 0;
-        }
 
-        double accel = (targetVelocity > _currentVelocity) ? 200 : 400; 
-        if (Math.Abs(targetVelocity - _currentVelocity) < 1)
-        {
-            _currentVelocity = targetVelocity;
-        }
-        else
-        {
-            _currentVelocity += Math.Sign(targetVelocity - _currentVelocity) * accel * dt;
-        }
+        // Exponential smoothing for velocity (not linear)
+        double alpha = 0.15; // Lower = smoother but slower response
+        _currentVelocity = _currentVelocity * (1 - alpha) + targetVelocity * alpha;
 
-        if (Math.Abs(_currentVelocity) > 0.1)
+        if (Math.Abs(_currentVelocity) > 0.5)
         {
             double newOffset = ScriptScrollViewer.VerticalOffset + (_currentVelocity * dt);
             var maxOffset = Math.Max(0, ScriptScrollViewer.ExtentHeight - ScriptScrollViewer.ActualHeight);
@@ -432,9 +415,35 @@ public partial class MainWindow : Window
 
     private void MainWindow_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && DataContext is MainViewModel viewModel)
+        if (DataContext is not MainViewModel viewModel) return;
+
+        switch (e.Key)
         {
-            viewModel.IsGhostMode = false;
+            case Key.Escape:
+                viewModel.IsGhostMode = false;
+                break;
+            case Key.G when Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl):
+                viewModel.IsGhostMode = !viewModel.IsGhostMode;
+                e.Handled = true;
+                break;
+            case Key.S when Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl):
+                viewModel.IsStealthMode = !viewModel.IsStealthMode;
+                e.Handled = true;
+                break;
+            case Key.R when Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl):
+                viewModel.ResetScriptCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.Up:
+                ScriptScrollViewer.PageUp();
+                _lastManualScrollTime = DateTime.Now;
+                e.Handled = true;
+                break;
+            case Key.Down:
+                ScriptScrollViewer.PageDown();
+                _lastManualScrollTime = DateTime.Now;
+                e.Handled = true;
+                break;
         }
     }
 

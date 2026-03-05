@@ -14,6 +14,7 @@
     
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        <local:ConfidenceToColorConverter x:Key="ConfToColor"/>
         
         <DataTemplate DataType="{x:Type local:ScriptSegment}">
             <TextBlock x:Name="SegmentText" 
@@ -196,20 +197,37 @@
                         </Style>
                     </Grid.Style>
 
-                    <!-- Left: Audio Presence Dot (Centered in Left Arc) -->
-                    <Ellipse x:Name="AudioDot" HorizontalAlignment="Left" VerticalAlignment="Center"
-                             Width="7" Height="7" Fill="Lime" Margin="5,2,0,0">
-                        <Ellipse.Style>
-                            <Style TargetType="Ellipse">
-                                <Setter Property="Visibility" Value="Collapsed"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsAudioActive}" Value="True">
-                                        <Setter Property="Visibility" Value="Visible"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Ellipse.Style>
-                    </Ellipse>
+                    <!-- Left: Status Dots (Confidence + Audio) -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="5,2,0,0">
+                        <!-- Confidence Dot -->
+                        <Ellipse x:Name="ConfidenceDot" Width="7" Height="7" Margin="0,0,5,0"
+                                 Fill="{Binding RecognitionConfidence, Converter={StaticResource ConfToColor}}">
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasScript}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+
+                        <!-- Audio Dot -->
+                        <Ellipse x:Name="AudioDot" Width="7" Height="7" Fill="Lime">
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsAudioActive}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+                    </StackPanel>
 
                     <!-- Right: WPM and Waveform Symbol (Centered in Right Arc) -->
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0">

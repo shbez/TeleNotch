@@ -20,9 +20,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly SpeechRecognitionEngine? _speechEngine;
     private readonly System.Diagnostics.Stopwatch _stopwatch = new();
     private readonly List<double> _wpmSamples = new();
+    private System.Timers.Timer? _recognitionWatchdog;
+    private System.Timers.Timer? _grammarUpdateTimer;
 
     [ObservableProperty]
     private double _currentWpm;
+
+    [ObservableProperty]
+    private double _recognitionConfidence;
 
     [ObservableProperty]
     private ViewMode _currentViewMode = ViewMode.Compact;
@@ -115,6 +120,31 @@ public partial class MainViewModel : ObservableObject, IDisposable
             
             StatusMessage = $"Ready: {bestMatch.Name} ({bestMatch.Culture.Name})";
             _stopwatch.Start();
+
+            // Watchdog to detect frozen recognition
+            _recognitionWatchdog = new System.Timers.Timer(5000);
+            _recognitionWatchdog.Elapsed += (s, e) =>
+            {
+                if (_speechEngine != null && HasScript)
+                {
+                    try
+                    {
+                        // RecognizeAsync throws InvalidOperationException if already recognizing.
+                        // We use this to attempt a restart only if it has actually stopped.
+                        _speechEngine.RecognizeAsync(RecognizeMode.Multiple);
+                        StatusMessage = "Recognition restarted (watchdog)";
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Already recognizing, this is the expected state.
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"Watchdog error: {ex.Message}");
+                    }
+                }
+            };
+            _recognitionWatchdog.Start();
         }
         catch (Exception ex)
         {
@@ -134,19 +164,36 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnSpeechRecognized(object? sender, SpeechRecognizedEventArgs e)
     {
-        if (e.Result.Confidence < 0.35) return;
+        RecognitionConfidence = e.Result.Confidence;
+
+        if (e.Result.Confidence < 0.35)
+        {
+             StatusMessage = $"Low confidence ({e.Result.Confidence:P0}): {e.Result.Text}";
+             return;
+        }
 
         if (e.Result.Words.Count > 1 && e.Result.Audio != null)
         {
             double durationSeconds = e.Result.Audio.Duration.TotalSeconds;
-            if (durationSeconds > 0.1) 
+            if (durationSeconds > 0.2 && durationSeconds < 10) // Sanity bounds
             {
                 double utteranceWpm = (e.Result.Words.Count / durationSeconds) * 60.0;
-                if (utteranceWpm > 40 && utteranceWpm < 400)
+                
+                // Only accept WPM in realistic speaking range
+                if (utteranceWpm >= 60 && utteranceWpm <= 200)
                 {
                     _wpmSamples.Add(utteranceWpm);
-                    if (_wpmSamples.Count > 8) _wpmSamples.RemoveAt(0);
-                    CurrentWpm = Math.Round(_wpmSamples.Average());
+                    if (_wpmSamples.Count > 12) _wpmSamples.RemoveAt(0);
+                    
+                    // Use median instead of average for better outlier resistance
+                    var sorted = _wpmSamples.OrderBy(x => x).ToList();
+                    int mid = sorted.Count / 2;
+                    if (sorted.Count > 0)
+                    {
+                         CurrentWpm = (int)Math.Round(sorted.Count % 2 == 0 
+                            ? (sorted[mid - 1] + sorted[mid]) / 2.0 
+                            : sorted[mid]);
+                    }
                 }
             }
         }
@@ -160,30 +207,47 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void TryMatchSegment(string text, bool isFinal)
     {
+        if (string.IsNullOrWhiteSpace(text) || Segments.Count == 0) return;
+
         // Look ahead 10 segments for better fuzzy matching
         int windowSize = 10;
         int searchStart = Math.Max(0, CurrentSegmentIndex);
         int searchEnd = Math.Min(searchStart + windowSize, Segments.Count);
 
-        for (var i = searchStart; i < searchEnd; i++)
+        var textWords = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        double bestScore = 0;
+        int bestIndex = -1;
+
+        for (int i = searchStart; i < searchEnd; i++)
         {
             var cleanSegment = CleanForSpeech(Segments[i].Text).ToLower();
+            var segmentWords = cleanSegment.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             
-            // Fuzzy match: if hearing text contains a significant part of the segment, or vice versa
-            if (text.Contains(cleanSegment) || cleanSegment.Contains(text) && text.Length > 3)
+            double score = CalculateMatchScore(textWords, segmentWords);
+            
+            if (score > bestScore)
             {
-                if (isFinal)
-                {
-                    UpdateCurrentSegment(i);
-                }
-                else if (i > CurrentSegmentIndex)
-                {
-                    // For hypothesis, just update the index so the UI can "peek" ahead
-                    CurrentSegmentIndex = i; 
-                }
-                break;
+                bestScore = score;
+                bestIndex = i;
             }
         }
+
+        // Configurable threshold
+        if (bestScore > 0.5) 
+        {
+            if (isFinal)
+                UpdateCurrentSegment(bestIndex);
+            else if (bestIndex > CurrentSegmentIndex)
+                CurrentSegmentIndex = bestIndex; // Peek ahead
+        }
+    }
+
+    private double CalculateMatchScore(string[] heard, string[] segment)
+    {
+        if (segment.Length == 0) return 0;
+        
+        int matches = heard.Intersect(segment).Count();
+        return (double)matches / Math.Max(heard.Length, segment.Length);
     }
 
     private void UpdateCurrentSegment(int index)
@@ -213,7 +277,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void ParseScriptIntoSegments(string text)
     {
-        var rawSegments = Regex.Split(text, @"(?<=[.!?])\s+|\r?\n");
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            Segments.Clear();
+            HasScript = false;
+            return;
+        }
+
+        // Normalize line endings and preserve intentional breaks
+        text = text.Replace("\r\n", "\n").Replace("\r", "\n");
+        
+        // Split on sentence boundaries AND explicit line breaks
+        var rawSegments = Regex.Split(text, @"(?<=[.!?])\s+|(?:\n\n+)");
         
         Segments.Clear();
         foreach (var raw in rawSegments)
@@ -221,23 +296,28 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var trimmed = raw.Trim();
             if (string.IsNullOrWhiteSpace(trimmed) || trimmed.Length <= 1) continue;
 
+            // Remove formatting artifacts
+            trimmed = Regex.Replace(trimmed, @"\s+", " "); // Collapse multiple spaces
+            
             var words = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (words.Length > 10) 
+            
+            if (words.Length > 12) // Adjusted chunk size
             {
                 for (int i = 0; i < words.Length; i += 8)
                 {
-                    var chunk = string.Join(" ", words.Skip(i).Take(8));
-                    if (!string.IsNullOrWhiteSpace(chunk))
+                    var chunk = string.Join(" ", words.Skip(i).Take(8)).Trim();
+                    if (chunk.Length > 2)
                     {
                         Segments.Add(new ScriptSegment(chunk));
                     }
                 }
             }
-            else
+            else if (words.Length >= 1)
             {
                 Segments.Add(new ScriptSegment(trimmed));
             }
         }
+        
         HasScript = Segments.Count > 0;
         CurrentSegmentIndex = -1;
         _wpmSamples.Clear();
@@ -248,33 +328,37 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_speechEngine is null || Segments.Count == 0) return;
 
-        try
+        // Debounce grammar updates to 200ms
+        _grammarUpdateTimer?.Stop();
+        _grammarUpdateTimer = new System.Timers.Timer(200);
+        _grammarUpdateTimer.Elapsed += (s, e) =>
         {
-            _speechEngine.UnloadAllGrammars();
-
-            // Load a much larger window (30 segments) to reduce reload frequency
-            int startIndex = Math.Max(0, CurrentSegmentIndex);
-            var phraseList = Segments.Skip(startIndex)
-                                     .Take(30)
-                                     .Select(s => CleanForSpeech(s.Text))
-                                     .Where(p => !string.IsNullOrWhiteSpace(p))
-                                     .ToArray();
-
-            if (phraseList.Length > 0)
+            _grammarUpdateTimer.Stop();
+            
+            try
             {
-                var choices = new Choices();
-                choices.Add(phraseList);
-                var builder = new GrammarBuilder(choices);
-                var grammar = new Grammar(builder);
+                _speechEngine.UnloadAllGrammars();
+                int startIndex = Math.Max(0, CurrentSegmentIndex);
+                var phraseList = Segments.Skip(startIndex)
+                                         .Take(30)
+                                         .Select(s => CleanForSpeech(s.Text))
+                                         .Where(p => p.Length > 1)
+                                         .Distinct()
+                                         .ToArray();
 
-                _speechEngine.LoadGrammar(grammar);
-                try { _speechEngine.RecognizeAsync(RecognizeMode.Multiple); } catch { }
+                if (phraseList.Length > 0)
+                {
+                    var choices = new Choices(phraseList);
+                    _speechEngine.LoadGrammar(new Grammar(new GrammarBuilder(choices)));
+                    try { _speechEngine.RecognizeAsync(RecognizeMode.Multiple); } catch { }
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            StatusMessage = $"Grammar Error: {ex.Message}";
-        }
+            catch (Exception ex)
+            {
+                StatusMessage = $"Grammar Error: {ex.Message}";
+            }
+        };
+        _grammarUpdateTimer.Start();
     }
 
     private string CleanForSpeech(string text)
@@ -349,6 +433,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _recognitionWatchdog?.Stop();
+        _recognitionWatchdog?.Dispose();
+        _grammarUpdateTimer?.Stop();
+        _grammarUpdateTimer?.Dispose();
+
         if (_speechEngine is not null)
         {
             _speechEngine.RecognizeAsyncStop();
