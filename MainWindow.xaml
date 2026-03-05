@@ -15,43 +15,90 @@
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
         <local:ConfidenceToColorConverter x:Key="ConfToColor"/>
-        
+        <Style x:Key="TeleprompterThumbStyle" TargetType="{x:Type Thumb}">
+            <Setter Property="Background" Value="#4A59606A"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Thumb}">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="2"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="TeleprompterVerticalScrollBarStyle" TargetType="{x:Type ScrollBar}">
+            <Setter Property="Width" Value="4"/>
+            <Setter Property="Background" Value="#1A2C3138"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ScrollBar}">
+                        <Grid Width="{TemplateBinding Width}" Background="Transparent">
+                            <Border Background="{TemplateBinding Background}" CornerRadius="2"/>
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static ScrollBar.PageUpCommand}" Opacity="0" Focusable="False"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource TeleprompterThumbStyle}"/>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static ScrollBar.PageDownCommand}" Opacity="0" Focusable="False"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="Orientation" Value="Horizontal">
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="{x:Type ScrollBar}">
+                                <Grid Height="0"/>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Trigger>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Width" Value="5"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
         <DataTemplate DataType="{x:Type local:ScriptSegment}">
             <TextBlock x:Name="SegmentText" 
                        Text="{Binding Text}" 
                        FontSize="{Binding DataContext.CurrentFontSize, RelativeSource={RelativeSource AncestorType=ItemsControl}}" 
+                       FontFamily="{Binding DataContext.SelectedFontFamily, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                       Foreground="{Binding DataContext.TextBrush, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                       RenderTransformOrigin="0.5,0.5"
                        TextWrapping="Wrap" 
                        TextAlignment="Center"
                        HorizontalAlignment="Center"
-                       Margin="0,2">
+                       Margin="10,2">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
-                        <Setter Property="Foreground" Value="White"/>
                         <Setter Property="Opacity" Value="0.8"/>
                         <Setter Property="FontWeight" Value="Normal"/>
-                        <Setter Property="LayoutTransform">
+                        <Setter Property="RenderTransform">
                             <Setter.Value>
                                 <ScaleTransform ScaleX="1" ScaleY="1"/>
                             </Setter.Value>
                         </Setter>
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                <Setter Property="Foreground" Value="White"/>
                                 <Setter Property="Opacity" Value="1.0"/>
-                                <Setter Property="FontWeight" Value="Bold"/>
-                                <Setter Property="LayoutTransform">
+                                <Setter Property="FontWeight" Value="Normal"/>
+                                <Setter Property="RenderTransform">
                                     <Setter.Value>
-                                        <ScaleTransform ScaleX="1.05" ScaleY="1.05"/>
+                                        <ScaleTransform ScaleX="1" ScaleY="1"/>
                                     </Setter.Value>
                                 </Setter>
                             </DataTrigger>
                             <DataTrigger Binding="{Binding IsCompleted}" Value="True">
-                                <Setter Property="Foreground" Value="Gray"/>
                                 <Setter Property="Opacity" Value="0.2"/>
                                 <Setter Property="FontWeight" Value="Normal"/>
-                                <Setter Property="LayoutTransform">
+                                <Setter Property="RenderTransform">
                                     <Setter.Value>
-                                        <ScaleTransform ScaleX="0.95" ScaleY="0.95"/>
+                                        <ScaleTransform ScaleX="1" ScaleY="1"/>
                                     </Setter.Value>
                                 </Setter>
                             </DataTrigger>
@@ -83,6 +130,24 @@
                     <MenuItem Header="75%" Command="{Binding SetOpacityCommand}" CommandParameter="0.75"/>
                     <MenuItem Header="100%" Command="{Binding SetOpacityCommand}" CommandParameter="1.0"/>
                 </MenuItem>
+                <MenuItem Header="Style Presets">
+                    <MenuItem Header="Studio Dark" Command="{Binding ApplyThemePresetCommand}" CommandParameter="studio-dark"/>
+                    <MenuItem Header="High Contrast" Command="{Binding ApplyThemePresetCommand}" CommandParameter="high-contrast"/>
+                    <MenuItem Header="Warm Paper" Command="{Binding ApplyThemePresetCommand}" CommandParameter="warm-paper"/>
+                </MenuItem>
+                <MenuItem Header="Font Family">
+                    <MenuItem Header="Segoe UI" Command="{Binding SetFontFamilyCommand}" CommandParameter="Segoe UI"/>
+                    <MenuItem Header="Consolas" Command="{Binding SetFontFamilyCommand}" CommandParameter="Consolas"/>
+                    <MenuItem Header="Georgia" Command="{Binding SetFontFamilyCommand}" CommandParameter="Georgia"/>
+                    <MenuItem Header="Trebuchet MS" Command="{Binding SetFontFamilyCommand}" CommandParameter="Trebuchet MS"/>
+                    <MenuItem Header="Choose Custom Font..." Command="{Binding ChooseFontCommand}"/>
+                </MenuItem>
+                <MenuItem Header="Choose Text Color..." Command="{Binding ChooseTextColorCommand}"/>
+                <Separator/>
+                <MenuItem Header="Start Voice Calibration" Command="{Binding StartCalibrationCommand}"/>
+                <MenuItem Header="Cancel Calibration" Command="{Binding CancelCalibrationCommand}"/>
+                <MenuItem Header="Adaptive Speed Enabled" IsCheckable="True" IsChecked="{Binding AdaptiveSpeedEnabled}"/>
+                <MenuItem Header="Show Diagnostics Overlay" IsCheckable="True" IsChecked="{Binding IsDiagnosticsVisible}"/>
                 <Separator/>
                 <MenuItem Header="Ghost Mode (Esc to exit)" 
                           IsCheckable="True" 
@@ -117,9 +182,11 @@
             <!-- The Actual Dynamic Island Pill -->
             <Border x:Name="MainPillBorder" 
                     CornerRadius="30" 
-                    Background="#FF000000" 
+                    Background="{Binding PillBackgroundBrush}" 
                     BorderThickness="0"
                     Height="75" Width="{Binding IslandExpandedWidth}"
+                    MouseEnter="MainPillBorder_MouseEnter"
+                    MouseLeave="MainPillBorder_MouseLeave"
                     Margin="0,-5,0,0"> <!-- Tuck top edge under bezel -->
                 
                 <Grid x:Name="MainGrid">
@@ -133,17 +200,34 @@
                             </Style.Triggers>
                         </Style>
                     </Grid.Style>
+                    <Border HorizontalAlignment="Left"
+                            VerticalAlignment="Top"
+                            Margin="12,8,0,0"
+                            Padding="8,6"
+                            CornerRadius="8"
+                            Background="#AA000000"
+                            MaxWidth="320"
+                            IsHitTestVisible="False"
+                            Visibility="{Binding IsDiagnosticsVisible, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="{Binding DiagnosticsText}"
+                                   Foreground="#FFD8FFD8"
+                                   FontFamily="Consolas"
+                                   FontSize="10"
+                                   TextWrapping="Wrap"/>
+                    </Border>
                     <!-- Script Content -->
                 <ScrollViewer x:Name="ScriptScrollViewer" 
-                              VerticalScrollBarVisibility="Hidden" 
+                              VerticalScrollBarVisibility="Auto" 
                               HorizontalScrollBarVisibility="Disabled"
-                              Margin="20,5,20,25"
+                              Margin="30,5,16,25"
                               IsHitTestVisible="False"> 
+                    <ScrollViewer.Resources>
+                        <Style TargetType="{x:Type ScrollBar}" BasedOn="{StaticResource TeleprompterVerticalScrollBarStyle}"/>
+                    </ScrollViewer.Resources>
                     <ScrollViewer.OpacityMask>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                            <GradientStop Color="Transparent" Offset="0"/>
-                            <GradientStop Color="Black" Offset="0.1"/>
-                            <GradientStop Color="Black" Offset="0.9"/>
+                            <GradientStop Color="Black" Offset="0"/>
+                            <GradientStop Color="Black" Offset="0.95"/>
                             <GradientStop Color="Transparent" Offset="1.0"/>
                         </LinearGradientBrush>
                     </ScrollViewer.OpacityMask>
