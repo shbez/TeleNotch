@@ -119,3 +119,12 @@
     - Added checkable context menu items for Ghost Mode, Stealth Mode, and Zen Mode.
     - Implemented real-time state synchronization between tray menu and application settings.
     - Added "Exit Application" command to tray menu for easier closure.
+
+- Implemented US-024: Robust Speech Recognition & Physics-Based Scrolling:
+    - **Advanced Fuzzy Matching:** Replaced `string.Contains` with an intersection-based similarity score (CalculateMatchScore) for higher accuracy on short phrases.
+    - **WPM Stabilization:** Migrated to a 12-sample median filter for WPM to eliminate jitter from engine outliers.
+    - **Physics-Based Movement:** Implemented exponential velocity smoothing and a damped spring model for "organic" scroll tracking.
+    - **UI Feedback:** Added a real-time Confidence Indicator dot (color-coded Green/Yellow/Red).
+    - **Engine Resilience:** Added a 5-second Recognition Watchdog timer and debounced grammar reloads (200ms) to ensure stability.
+    - **Keyboard Shortcuts:** Added `Ctrl+G` (Ghost), `Ctrl+S` (Stealth), `Ctrl+R` (Reset), and Arrow Key navigation for streamlined control.
+    - **Script Robustness:** Normalized line endings and improved regex-based cleaning for PDF/Clipboard pastes.

@@ -35,3 +35,12 @@
 - System.Windows.Forms.ContextMenuStrip remains the most reliable way to create complex tray menus in WPF when using NotifyIcon.
 - Subscribing to the Opening event of a tray ContextMenuStrip is the best practice for synchronizing checkable states (like Ghost/Stealth/Zen modes) immediately before the user sees the menu.
 - System.Drawing.Icon.ExtractAssociatedIcon allows a packaged application to use its own branding for the tray icon without needing separate .ico resource management.
+
+### Robust Speech & Smooth Scrolling Improvements
+- **Intersection-Based Similarity:** For fuzzy script matching, an intersection-over-union word count (heard vs. segment) is more reliable than `string.Contains` or Levenshtein distance for short, noisy audio phrases.
+- **Median Filter for WPM:** A 12-sample median filter is significantly more robust against "bursty" recognition outliers than a simple moving average, providing a rock-steady WPM display even during pauses or stutters.
+- **Exponential Velocity Smoothing:** Updating current velocity using a simple `(current * (1 - alpha) + target * alpha)` filter on every frame eliminates jerky movements and creates a much more "organic" scrolling feel.
+- **Damped Spring Model:** Treating the distance to the eye-line target as a spring (Force = error * k) and adding it to the base WPM-derived velocity allows the teleprompter to smoothly "catch up" without oscillating.
+- **Debounced Grammar Updates:** Rebuilding the `Grammar` choices object is an expensive operation that can cause UI thread micro-stutters. Debouncing these updates (e.g., 200ms) ensuring the engine only reloads once the user has finished a speaking burst.
+- **Recognition Watchdog:** The `System.Speech` engine can occasionally enter a silent "Stopped" state without throwing exceptions. A simple 5-second watchdog timer that attempts to call `RecognizeAsync(Multiple)` and catches `InvalidOperationException` (if already running) is an effective recovery pattern.
+- **Namespace Ambiguity:** When using both `System.Drawing` (for icons) and `System.Windows.Media` (for WPF), types like `Brushes` must be fully qualified to avoid build errors in multi-targeted or interop projects.

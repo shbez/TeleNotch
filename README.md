@@ -23,9 +23,10 @@ A native Windows desktop application that serves as a transparent teleprompter o
 - **Sync Method:** 
     - High-accuracy phrase matching using Choices.
     - **Adaptive Velocity Scrolling:** Scroll velocity is derived from real-time Words Per Minute (WPM) and font size heuristics.
-    - **WPM Calculation:** Uses RecognitionResult.Audio.Duration for precise speaking pace tracking.
+    - **WPM Calculation:** Uses RecognitionResult.Audio.Duration for precise speaking pace tracking, stabilized with a 12-sample median filter.
     - **Manual Override:** Suspend programmatic scrolling for 500ms after user scroll events.
-- **Fuzzy Matching:** Handles minor mispronunciations or skips by looking ahead in the script.
+- **Fuzzy Matching:** Handles minor mispronunciations or skips using an intersection-based similarity score (CalculateMatchScore) and a 10-segment sliding window.
+- **Reliability:** Built-in watchdog timer to auto-restart the speech engine if it silently stops.
 
 ### 3. UI/UX Refinement
 - **System Tray Integration:** Toggle Ghost, Stealth, and Zen modes directly from the taskbar tray icon.
@@ -33,9 +34,15 @@ A native Windows desktop application that serves as a transparent teleprompter o
 - **Focus Zone:** Highlights the current segment with scale and opacity transitions (Active: 1.05x scale / 1.0 opacity; Completed: 0.95x scale / 0.2 opacity).
 - **Status Indicators:**
     - **WPM Indicator:** Neon Green (#39FF14) Pace indicator in the right corner.
+    - **Confidence Indicator:** Real-time color-coded dot (Green/Yellow/Red) showing speech recognition accuracy.
     - **Waveform Indicator:** Vertical-bar style audio level feedback in the left corner.
     - Indicators collapse automatically when idle or without a script.
-- **Smooth Scrolling:** Frame-synced movement via CompositionTarget.Rendering for sub-pixel accuracy.
+- **Smooth Scrolling:** Advanced physics engine with exponential smoothing and spring damping for buttery-smooth movement via CompositionTarget.Rendering.
+- **Keyboard Shortcuts:**
+    - `Ctrl + G`: Toggle Ghost Mode (Click-Through)
+    - `Ctrl + S`: Toggle Stealth Mode (Screen Capture Protection)
+    - `Ctrl + R`: Reset Script
+    - `Up/Down Arrows`: Manual page navigation
 
 ## Implementation Roadmap
 
