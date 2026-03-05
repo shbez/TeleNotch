@@ -129,7 +129,8 @@ public partial class MainWindow : Window
         double targetVelocity = 0;
         if (vm.CurrentWpm > 0 && vm.IsReading)
         {
-            double pxPerWord = (vm.CurrentFontSize / 24.0) * 14.0; 
+            // Reduced base speed heuristic
+            double pxPerWord = (vm.CurrentFontSize / 24.0) * 12.0; 
             targetVelocity = (vm.CurrentWpm / 60.0) * pxPerWord;
 
             if (vm.CurrentSegmentIndex >= 0)
@@ -142,13 +143,20 @@ public partial class MainWindow : Window
                         var transform = container.TransformToVisual(ScriptList);
                         var position = transform.Transform(new System.Windows.Point(0, 0));
                         var currentOffset = ScriptScrollViewer.VerticalOffset;
-                        var eyeLinePosition = position.Y - 55;
+                        
+                        // Dynamic Eye-line: 
+                        // If segment is NOT finalized (IsActive=false), target it lower (85px)
+                        // This prevents it from rushing to the focus zone too early.
+                        var segment = vm.Segments[vm.CurrentSegmentIndex];
+                        double eyeLineBuffer = segment.IsActive ? 55 : 85;
+                        double eyeLinePosition = position.Y - eyeLineBuffer;
                         
                         double error = eyeLinePosition - currentOffset;
                         
+                        // Apply gentler corrective velocity (0.3 instead of 0.8)
                         if (Math.Abs(error) > 2)
                         {
-                            targetVelocity += error * 0.8; 
+                            targetVelocity += error * 0.3; 
                         }
                     }
                 }
@@ -157,6 +165,7 @@ public partial class MainWindow : Window
         }
         else
         {
+            // Smoothly decay target velocity when not reading
             targetVelocity = 0;
         }
 
