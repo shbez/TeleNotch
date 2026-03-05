@@ -113,3 +113,9 @@
 - Build & Stability Fixes:
     - Fixed build errors by correctly accessing RecognitionResult.Audio.Duration in System.Speech.
     - Removed unused private fields and cleaned up ViewModel logic.
+
+- Enhanced System Tray Integration:
+    - Implemented high-quality icon extraction from executable with safe fallback.
+    - Added checkable context menu items for Ghost Mode, Stealth Mode, and Zen Mode.
+    - Implemented real-time state synchronization between tray menu and application settings.
+    - Added "Exit Application" command to tray menu for easier closure.

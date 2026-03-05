@@ -182,28 +182,63 @@ public partial class MainWindow : Window
 
     private void SetupTrayIcon()
     {
-        _notifyIcon = new System.Windows.Forms.NotifyIcon
+        try
         {
-            Icon = System.Drawing.SystemIcons.Application,
-            Visible = true,
-            Text = "Native Teleprompter"
-        };
+            _notifyIcon = new System.Windows.Forms.NotifyIcon();
+            
+            try
+            {
+                var mainModule = System.Diagnostics.Process.GetCurrentProcess().MainModule;
+                if (mainModule?.FileName != null)
+                {
+                    _notifyIcon.Icon = System.Drawing.Icon.ExtractAssociatedIcon(mainModule.FileName);
+                }
+            }
+            catch 
+            {
+                _notifyIcon.Icon = System.Drawing.SystemIcons.Application;
+            }
 
-        var contextMenu = new System.Windows.Forms.ContextMenuStrip();
-        contextMenu.Items.Add("Toggle Ghost Mode", null, (s, e) => 
-        {
-            if (DataContext is MainViewModel vm) vm.IsGhostMode = !vm.IsGhostMode;
-        });
-        contextMenu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-        contextMenu.Items.Add("Exit", null, (s, e) => System.Windows.Application.Current.Shutdown());
+            _notifyIcon.Visible = true;
+            _notifyIcon.Text = "Native Teleprompter";
 
-        _notifyIcon.ContextMenuStrip = contextMenu;
-        _notifyIcon.DoubleClick += (s, e) => 
+            var contextMenu = new System.Windows.Forms.ContextMenuStrip();
+            
+            var ghostItem = new System.Windows.Forms.ToolStripMenuItem("Ghost Mode (Click-Through)");
+            ghostItem.Click += (s, e) => { if (DataContext is MainViewModel vm) vm.IsGhostMode = !vm.IsGhostMode; };
+            contextMenu.Items.Add(ghostItem);
+
+            var stealthItem = new System.Windows.Forms.ToolStripMenuItem("Stealth Mode (Screen Protection)");
+            stealthItem.Click += (s, e) => { if (DataContext is MainViewModel vm) vm.IsStealthMode = !vm.IsStealthMode; };
+            contextMenu.Items.Add(stealthItem);
+
+            var zenItem = new System.Windows.Forms.ToolStripMenuItem("Zen Mode (Minimalist UI)");
+            zenItem.Click += (s, e) => { if (DataContext is MainViewModel vm) vm.IsZenMode = !vm.IsZenMode; };
+            contextMenu.Items.Add(zenItem);
+
+            contextMenu.Opening += (s, e) => {
+                if (DataContext is MainViewModel vm) {
+                    ghostItem.Checked = vm.IsGhostMode;
+                    stealthItem.Checked = vm.IsStealthMode;
+                    zenItem.Checked = vm.IsZenMode;
+                }
+            };
+
+            contextMenu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+            contextMenu.Items.Add("Exit Application", null, (s, e) => System.Windows.Application.Current.Shutdown());
+
+            _notifyIcon.ContextMenuStrip = contextMenu;
+            _notifyIcon.DoubleClick += (s, e) => 
+            {
+                this.Show();
+                this.WindowState = WindowState.Normal;
+                this.Activate();
+            };
+        }
+        catch (Exception ex)
         {
-            this.Show();
-            this.WindowState = WindowState.Normal;
-            this.Activate();
-        };
+            System.Diagnostics.Debug.WriteLine($"Tray Icon Error: {ex.Message}");
+        }
     }
 
     private void CenterWindowOnTop()

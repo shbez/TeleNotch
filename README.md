@@ -1,4 +1,4 @@
-﻿# Native Windows Voice-Sync Teleprompter
+# Native Windows Voice-Sync Teleprompter
 
 ## Project Overview
 A native Windows desktop application that serves as a transparent teleprompter overlay. It sits directly under the laptop camera and automatically scrolls by matching the user's live speech to a pre-inputted script.
@@ -28,6 +28,7 @@ A native Windows desktop application that serves as a transparent teleprompter o
 - **Fuzzy Matching:** Handles minor mispronunciations or skips by looking ahead in the script.
 
 ### 3. UI/UX Refinement
+- **System Tray Integration:** Toggle Ghost, Stealth, and Zen modes directly from the taskbar tray icon.
 - **Visuals:** Dark semi-transparent pill container with 30px corner radius.
 - **Focus Zone:** Highlights the current segment with scale and opacity transitions (Active: 1.05x scale / 1.0 opacity; Completed: 0.95x scale / 0.2 opacity).
 - **Status Indicators:**

@@ -31,3 +31,7 @@
 - Programmatic scrolling should be suspended (e.g., for 500ms) after a PreviewMouseWheel event to prevent "fighting" between the user's manual adjustments and the automated scroll.
 - Script parsing should split long sentences into smaller, fixed-word chunks (approx 6 words) to provide a much more granular and natural-feeling scrolling experience.
 - UI elements like WPM/Waveform indicators should be conditionally visible based on the presence of a script (HasScript) to keep the "Pill Overlay" clean when idle.
+
+- System.Windows.Forms.ContextMenuStrip remains the most reliable way to create complex tray menus in WPF when using NotifyIcon.
+- Subscribing to the Opening event of a tray ContextMenuStrip is the best practice for synchronizing checkable states (like Ghost/Stealth/Zen modes) immediately before the user sees the menu.
+- System.Drawing.Icon.ExtractAssociatedIcon allows a packaged application to use its own branding for the tray icon without needing separate .ico resource management.

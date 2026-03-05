@@ -29,6 +29,7 @@ A native Windows desktop application that serves as a transparent teleprompter o
 - **Fuzzy Matching:** Handle minor mispronunciations or skips by looking ahead in the script (sliding window matching).
 
 ### 3. UI/UX (Pill Overlay)
+- **System Tray Control:** Full control via tray icon menu (Ghost, Stealth, Zen modes and Exit).
 - **Visuals:** Dark semi-transparent "Pill Overlay" (pill-shaped Border) behind text for readability.
 - **Focus Zone:** Highlight the current line being spoken with scale/opacity transitions (Active: 1.05x scale, 1.0 opacity; Completed: 0.95x scale, 0.2 opacity).
 - **Status Indicators:** 
