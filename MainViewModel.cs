@@ -4,6 +4,7 @@ using System.Speech.Recognition;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Threading;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -31,8 +32,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly List<double> _calibrationSamples = new();
     private readonly Queue<string> _diagnosticLines = new();
     private readonly string _settingsPath;
-    private System.Timers.Timer? _recognitionWatchdog;
-    private System.Timers.Timer? _grammarUpdateTimer;
+    private readonly Dispatcher _dispatcher;
+    private DispatcherTimer? _recognitionWatchdog;
+    private DispatcherTimer? _grammarUpdateTimer;
     private System.Windows.Threading.DispatcherTimer? _speechPauseTimer;
     private System.Windows.Threading.DispatcherTimer? _calibrationTimer;
     private DateTime _lastSpeechActivityUtc = DateTime.MinValue;
@@ -40,6 +42,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private int _lastCandidateIndex = -1;
     private int _candidateHitCount;
     private DateTime _candidateFirstSeenUtc = DateTime.MinValue;
+    private bool _isDisposed;
 
     [ObservableProperty]
     private double _currentWpm;
@@ -145,6 +148,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public MainViewModel()
     {
+        _dispatcher = System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
         _settingsPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "NativeTele",
@@ -179,20 +183,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             
             _speechEngine.SpeechRecognized += OnSpeechRecognized;
             _speechEngine.SpeechHypothesized += OnSpeechHypothesized;
-            _speechEngine.SpeechDetected += (s, e) => 
-            {
-                MarkSpeechActivity();
-                IsExpanded = true;
-            };
-            _speechEngine.AudioLevelUpdated += (s, e) => 
-            {
-                AudioLevel = e.AudioLevel;
-                IsAudioActive = AudioLevel > 0;
-                if (AudioLevel > 1)
-                {
-                    MarkSpeechActivity();
-                }
-            };
+            _speechEngine.SpeechDetected += OnSpeechDetected;
+            _speechEngine.AudioLevelUpdated += OnAudioLevelUpdated;
             
             StatusMessage = $"Ready: {bestMatch.Name} ({bestMatch.Culture.Name})";
             AddDiagnostic("speech", $"Engine ready: {bestMatch.Culture.Name}");
@@ -201,46 +193,27 @@ public partial class MainViewModel : ObservableObject, IDisposable
             {
                 Interval = TimeSpan.FromMilliseconds(150)
             };
-            _speechPauseTimer.Tick += (s, e) =>
-            {
-                if (_lastSpeechActivityUtc == DateTime.MinValue || !HasScript)
-                {
-                    IsReading = false;
-                    return;
-                }
-
-                if ((DateTime.UtcNow - _lastSpeechActivityUtc).TotalMilliseconds > 550)
-                {
-                    IsReading = false;
-                }
-            };
+            _speechPauseTimer.Tick += OnSpeechPauseTimerTick;
             _speechPauseTimer.Start();
 
-            // Watchdog to detect frozen recognition
-            _recognitionWatchdog = new System.Timers.Timer(5000);
-            _recognitionWatchdog.Elapsed += (s, e) =>
+            _calibrationTimer = new DispatcherTimer
             {
-                if (_speechEngine != null && HasScript)
-                {
-                    try
-                    {
-                        // RecognizeAsync throws InvalidOperationException if already recognizing.
-                        // We use this to attempt a restart only if it has actually stopped.
-                        _speechEngine.RecognizeAsync(RecognizeMode.Multiple);
-                        StatusMessage = "Recognition restarted (watchdog)";
-                        AddDiagnostic("speech", "Watchdog restart attempted");
-                    }
-                    catch (InvalidOperationException)
-                    {
-                        // Already recognizing, this is the expected state.
-                    }
-                    catch (Exception ex)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"Watchdog error: {ex.Message}");
-                    }
-                }
+                Interval = TimeSpan.FromSeconds(20)
             };
+            _calibrationTimer.Tick += OnCalibrationTimerTick;
+
+            _recognitionWatchdog = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(5)
+            };
+            _recognitionWatchdog.Tick += OnRecognitionWatchdogTick;
             _recognitionWatchdog.Start();
+
+            _grammarUpdateTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(200)
+            };
+            _grammarUpdateTimer.Tick += OnGrammarUpdateTimerTick;
         }
         catch (Exception ex)
         {
@@ -252,6 +225,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnSpeechHypothesized(object? sender, SpeechHypothesizedEventArgs e)
     {
+        if (!_dispatcher.CheckAccess())
+        {
+            _dispatcher.BeginInvoke(new Action(() => OnSpeechHypothesized(sender, e)));
+            return;
+        }
+
         MarkSpeechActivity();
         var text = e.Result.Text.ToLower();
         StatusMessage = $"Hearing: {text}...";
@@ -262,6 +241,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnSpeechRecognized(object? sender, SpeechRecognizedEventArgs e)
     {
+        if (!_dispatcher.CheckAccess())
+        {
+            _dispatcher.BeginInvoke(new Action(() => OnSpeechRecognized(sender, e)));
+            return;
+        }
+
         MarkSpeechActivity();
         RecognitionConfidence = e.Result.Confidence;
 
@@ -306,10 +291,52 @@ public partial class MainViewModel : ObservableObject, IDisposable
         TryMatchSegment(recognizedText, isFinal: true);
     }
 
+    private void OnSpeechDetected(object? sender, SpeechDetectedEventArgs e)
+    {
+        if (!_dispatcher.CheckAccess())
+        {
+            _dispatcher.BeginInvoke(new Action(() => OnSpeechDetected(sender, e)));
+            return;
+        }
+
+        MarkSpeechActivity();
+        IsExpanded = true;
+    }
+
+    private void OnAudioLevelUpdated(object? sender, AudioLevelUpdatedEventArgs e)
+    {
+        if (!_dispatcher.CheckAccess())
+        {
+            _dispatcher.BeginInvoke(new Action(() => OnAudioLevelUpdated(sender, e)));
+            return;
+        }
+
+        AudioLevel = e.AudioLevel;
+        IsAudioActive = AudioLevel > 0;
+        if (AudioLevel > 1)
+        {
+            MarkSpeechActivity();
+        }
+    }
+
     private void MarkSpeechActivity()
     {
         _lastSpeechActivityUtc = DateTime.UtcNow;
         IsReading = true;
+    }
+
+    private void OnSpeechPauseTimerTick(object? sender, EventArgs e)
+    {
+        if (_lastSpeechActivityUtc == DateTime.MinValue || !HasScript)
+        {
+            IsReading = false;
+            return;
+        }
+
+        if ((DateTime.UtcNow - _lastSpeechActivityUtc).TotalMilliseconds > 550)
+        {
+            IsReading = false;
+        }
     }
 
     private void TryMatchSegment(string text, bool isFinal)
@@ -569,40 +596,89 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void UpdateGrammar()
     {
-        if (_speechEngine is null || Segments.Count == 0) return;
-
-        // Debounce grammar updates to 200ms
-        _grammarUpdateTimer?.Stop();
-        _grammarUpdateTimer = new System.Timers.Timer(200);
-        _grammarUpdateTimer.Elapsed += (s, e) =>
+        if (_speechEngine is null || _grammarUpdateTimer is null)
         {
-            _grammarUpdateTimer.Stop();
-            
-            try
-            {
-                _speechEngine.UnloadAllGrammars();
-                int startIndex = Math.Max(0, CurrentSegmentIndex);
-                var phraseList = Segments.Skip(startIndex)
-                                         .Take(30)
-                                         .Select(s => CleanForSpeech(s.Text))
-                                         .Where(p => p.Length > 1)
-                                         .Distinct()
-                                         .ToArray();
+            return;
+        }
 
-                if (phraseList.Length > 0)
-                {
-                    var choices = new Choices(phraseList);
-                    _speechEngine.LoadGrammar(new Grammar(new GrammarBuilder(choices)));
-                    try { _speechEngine.RecognizeAsync(RecognizeMode.Multiple); } catch { }
-                }
-            }
-            catch (Exception ex)
-            {
-                StatusMessage = $"Grammar Error: {ex.Message}";
-                AddDiagnostic("speech", $"Grammar error: {ex.Message}");
-            }
-        };
+        // Debounce grammar rebuilds to avoid thrashing while text is changing.
+        _grammarUpdateTimer.Stop();
         _grammarUpdateTimer.Start();
+    }
+
+    private void OnGrammarUpdateTimerTick(object? sender, EventArgs e)
+    {
+        _grammarUpdateTimer?.Stop();
+
+        if (_speechEngine is null || Segments.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            _speechEngine.UnloadAllGrammars();
+            int startIndex = Math.Max(0, CurrentSegmentIndex);
+            var phraseList = Segments.Skip(startIndex)
+                                     .Take(30)
+                                     .Select(s => CleanForSpeech(s.Text))
+                                     .Where(p => p.Length > 1)
+                                     .Distinct()
+                                     .ToArray();
+
+            if (phraseList.Length > 0)
+            {
+                var choices = new Choices(phraseList);
+                _speechEngine.LoadGrammar(new Grammar(new GrammarBuilder(choices)));
+                TryStartRecognition();
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Grammar Error: {ex.Message}";
+            AddDiagnostic("speech", $"Grammar error: {ex.Message}");
+        }
+    }
+
+    private void OnRecognitionWatchdogTick(object? sender, EventArgs e)
+    {
+        if (_speechEngine is null || !HasScript || _isDisposed)
+        {
+            return;
+        }
+
+        try
+        {
+            // RecognizeAsync throws InvalidOperationException when already running.
+            _speechEngine.RecognizeAsync(RecognizeMode.Multiple);
+            StatusMessage = "Recognition restarted (watchdog)";
+            AddDiagnostic("speech", "Watchdog restart attempted");
+        }
+        catch (InvalidOperationException)
+        {
+            // Healthy state: recognition is already running.
+        }
+        catch (Exception ex)
+        {
+            AddDiagnostic("speech", $"Watchdog error: {ex.Message}");
+        }
+    }
+
+    private void TryStartRecognition()
+    {
+        if (_speechEngine is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _speechEngine.RecognizeAsync(RecognizeMode.Multiple);
+        }
+        catch (InvalidOperationException)
+        {
+            // Ignore when recognition is already active.
+        }
     }
 
     private string CleanForSpeech(string text)
@@ -746,16 +822,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AddDiagnostic("calibration", "Started (20s)");
 
         _calibrationTimer?.Stop();
-        _calibrationTimer = new System.Windows.Threading.DispatcherTimer
-        {
-            Interval = TimeSpan.FromSeconds(20)
-        };
-        _calibrationTimer.Tick += (s, e) =>
-        {
-            _calibrationTimer?.Stop();
-            CompleteCalibration();
-        };
-        _calibrationTimer.Start();
+        _calibrationTimer?.Start();
     }
 
     [RelayCommand]
@@ -797,6 +864,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         PersistSettings();
+    }
+
+    private void OnCalibrationTimerTick(object? sender, EventArgs e)
+    {
+        _calibrationTimer?.Stop();
+        CompleteCalibration();
     }
 
     [RelayCommand]
@@ -998,16 +1071,72 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
-        _recognitionWatchdog?.Stop();
-        _recognitionWatchdog?.Dispose();
-        _grammarUpdateTimer?.Stop();
-        _grammarUpdateTimer?.Dispose();
-        _speechPauseTimer?.Stop();
-        _calibrationTimer?.Stop();
+        if (_isDisposed)
+        {
+            return;
+        }
+
+        _isDisposed = true;
+
+        if (_recognitionWatchdog is not null)
+        {
+            _recognitionWatchdog.Stop();
+            _recognitionWatchdog.Tick -= OnRecognitionWatchdogTick;
+            _recognitionWatchdog = null;
+        }
+
+        if (_grammarUpdateTimer is not null)
+        {
+            _grammarUpdateTimer.Stop();
+            _grammarUpdateTimer.Tick -= OnGrammarUpdateTimerTick;
+            _grammarUpdateTimer = null;
+        }
+
+        if (_speechPauseTimer is not null)
+        {
+            _speechPauseTimer.Stop();
+            _speechPauseTimer.Tick -= OnSpeechPauseTimerTick;
+            _speechPauseTimer = null;
+        }
+
+        if (_calibrationTimer is not null)
+        {
+            _calibrationTimer.Stop();
+            _calibrationTimer.Tick -= OnCalibrationTimerTick;
+            _calibrationTimer = null;
+        }
 
         if (_speechEngine is not null)
         {
-            _speechEngine.RecognizeAsyncStop();
+            _speechEngine.SpeechRecognized -= OnSpeechRecognized;
+            _speechEngine.SpeechHypothesized -= OnSpeechHypothesized;
+            _speechEngine.SpeechDetected -= OnSpeechDetected;
+            _speechEngine.AudioLevelUpdated -= OnAudioLevelUpdated;
+
+            try
+            {
+                _speechEngine.RecognizeAsyncCancel();
+            }
+            catch (InvalidOperationException)
+            {
+            }
+
+            try
+            {
+                _speechEngine.RecognizeAsyncStop();
+            }
+            catch (InvalidOperationException)
+            {
+            }
+
+            try
+            {
+                _speechEngine.SetInputToNull();
+            }
+            catch (InvalidOperationException)
+            {
+            }
+
             _speechEngine.Dispose();
         }
 

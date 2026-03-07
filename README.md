@@ -9,6 +9,35 @@ A native Windows desktop application that serves as a transparent teleprompter o
 - **Speech Engine:** System.Speech.Recognition (Native Windows Desktop Speech API)
 - **Windowing:** Win32 API Interop (User32.dll) for advanced transparency and click-through.
 
+## Beta Release Runbook (Windows)
+
+Use this checklist before shipping a beta build.
+
+1. Build in Release mode:
+   - `dotnet build -c Release`
+2. Publish a self-contained Windows x64 build:
+   - `dotnet publish NativeTele.csproj -c Release -r win-x64 --self-contained true`
+3. Smoke-test on a clean Windows user profile:
+   - App launches with no startup exceptions
+   - Overlay is topmost/frameless/transparent
+   - Ghost Mode can be exited with `Esc`
+   - Speech starts, aligns script, and pauses scrolling on silence
+   - App exits cleanly from tray without mic lockups
+4. Verify logs path exists for crash diagnostics:
+   - `%LOCALAPPDATA%\\NativeTele\\logs`
+5. Package the published folder with:
+   - executable
+   - default settings file (optional)
+   - short beta notes and known issues
+
+## Beta Quality Gates
+
+- No build warnings or errors in Release.
+- No unhandled exceptions during 10+ minute continuous usage.
+- No stuck recognition session after repeated start/stop and app restart.
+- Manual scroll override remains responsive while speech tracking continues.
+- Settings persist across restarts.
+
 ## Core Features & Requirements
 
 ### 1. The "Floating" Pill Overlay

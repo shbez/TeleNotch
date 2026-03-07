@@ -662,11 +662,23 @@ public partial class MainWindow : Window
 
     private void MainWindow_Closed(object? sender, EventArgs e)
     {
+        CompositionTarget.Rendering -= OnRendering;
+
+        if (DataContext is MainViewModel vm)
+        {
+            vm.PropertyChanged -= OnViewModelPropertyChanged;
+        }
+
+        _settingsTimer?.Stop();
+        _collapseTimer?.Stop();
+
         if (_notifyIcon != null)
         {
             _notifyIcon.Visible = false;
             _notifyIcon.Dispose();
+            _notifyIcon = null;
         }
+
         if (DataContext is IDisposable disposable) disposable.Dispose();
     }
 
