@@ -3,6 +3,17 @@
 ## Project Overview
 A native Windows desktop application that serves as a transparent teleprompter overlay. It sits directly under the laptop camera and automatically scrolls by matching the user's live speech to a pre-inputted script.
 
+## Download (Beta)
+
+Get the latest beta build:
+https://github.com/shbez/NativeTele/releases/latest
+
+All beta releases:
+https://github.com/shbez/NativeTele/releases
+
+For Windows, download the asset named:
+`NativeTele-win-x64-<version>.zip`
+
 ## Technical Stack
 - **Language:** C#
 - **Framework:** .NET 8.0/9.0/10.0 WPF (Windows Presentation Foundation)
