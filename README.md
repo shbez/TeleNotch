@@ -6,10 +6,10 @@ A native Windows desktop application that serves as a transparent teleprompter o
 ## Download (Beta)
 
 Get the latest beta build:
-https://github.com/shbez/NativeTele/releases/latest
+https://github.com/shbez/telenotch/releases/latest 
 
 All beta releases:
-https://github.com/shbez/NativeTele/releases
+https://github.com/shbez/telenotch/releases 
 
 For Windows, download the asset named:
 `NativeTele-win-x64-<version>.zip`
