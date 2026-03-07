@@ -15,6 +15,9 @@ public partial class MainWindow : Window
     private const int WS_EX_TRANSPARENT = 0x00000020;
     private const uint WDA_NONE = 0x00000000;
     private const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
+    private const double AttachThreshold = 8.0;
+    private const double DetachedCornerRadius = 30.0;
+    private const double AttachedTopCornerRadius = 6.0;
 
     [DllImport("user32.dll")]
     private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
@@ -29,8 +32,11 @@ public partial class MainWindow : Window
     private readonly System.Windows.Threading.DispatcherTimer? _collapseTimer;
     private System.Windows.Forms.NotifyIcon? _notifyIcon;
     private double _targetManualOffset = 0;
+    private double _scrollTargetOffset = 0;
+    private double _manualImpulseVelocity = 0;
 
     private double _currentVelocity = 0; // px/sec
+    private double _smoothedAdaptiveWpm = 130;
     private DateTime _lastUpdateTime = DateTime.Now;
     private DateTime _lastManualScrollTime = DateTime.MinValue;
     private bool _isVelocityScrollingEnabled = true;
@@ -56,7 +62,12 @@ public partial class MainWindow : Window
             
             CompositionTarget.Rendering += OnRendering;
 
-            this.LocationChanged += (s, e) => AnimateIsland(viewModel.IsExpanded);
+            this.LocationChanged += (s, e) =>
+            {
+                UpdateEdgeAttachmentState();
+                UpdatePillInsets();
+                AnimateIsland(viewModel.IsExpanded);
+            };
 
             this.MouseEnter += (s, e) => 
             {
@@ -100,8 +111,13 @@ public partial class MainWindow : Window
             };
 
             viewModel.PropertyChanged += OnViewModelPropertyChanged;
+            viewModel.AddDiagnostic("window", "Main window initialized");
 
             CenterWindowOnTop();
+            UpdateEdgeAttachmentState();
+            UpdatePillInsets();
+            _smoothedAdaptiveWpm = viewModel.BaselineWpm;
+            _scrollTargetOffset = 0;
         }
         catch (Exception ex)
         {
@@ -115,74 +131,85 @@ public partial class MainWindow : Window
         if (DataContext is not MainViewModel vm || !vm.IsExpanded || !_isVelocityScrollingEnabled) return;
 
         var now = DateTime.Now;
-        var dt = (now - _lastUpdateTime).TotalSeconds;
+        var dt = Math.Min((now - _lastUpdateTime).TotalSeconds, 0.033); // Cap at 30ms
         _lastUpdateTime = now;
+        var currentOffset = ScriptScrollViewer.VerticalOffset;
+        var maxOffset = Math.Max(0, ScriptScrollViewer.ExtentHeight - ScriptScrollViewer.ActualHeight);
 
-        if (dt > 0.1) dt = 0.1;
+        _scrollTargetOffset = Math.Clamp(_scrollTargetOffset, 0, maxOffset);
 
-        if ((now - _lastManualScrollTime).TotalMilliseconds < 500)
+        if (Math.Abs(_manualImpulseVelocity) > 1)
         {
-            _currentVelocity = 0; 
-            return;
+            _scrollTargetOffset += _manualImpulseVelocity * dt;
+            _manualImpulseVelocity *= Math.Pow(0.86, dt * 60.0);
+            _scrollTargetOffset = Math.Clamp(_scrollTargetOffset, 0, maxOffset);
         }
 
-        double targetVelocity = 0;
-        if (vm.CurrentWpm > 0 && vm.IsReading)
-        {
-            // Reduced base speed heuristic
-            double pxPerWord = (vm.CurrentFontSize / 24.0) * 12.0; 
-            targetVelocity = (vm.CurrentWpm / 60.0) * pxPerWord;
+        var manualSuppressed = (now - _lastManualScrollTime).TotalMilliseconds < 500;
 
-            if (vm.CurrentSegmentIndex >= 0)
+        var measuredWpm = vm.CurrentWpm > 0 ? vm.CurrentWpm : vm.BaselineWpm;
+        var adaptiveTargetWpm = measuredWpm;
+        if (vm.AdaptiveSpeedEnabled)
+        {
+            var lowerBound = vm.BaselineWpm * 0.70;
+            var upperBound = vm.BaselineWpm * 1.35;
+            adaptiveTargetWpm = vm.BaselineWpm + ((measuredWpm - vm.BaselineWpm) * 0.85);
+            adaptiveTargetWpm = Math.Clamp(adaptiveTargetWpm, lowerBound, upperBound);
+
+            var maxDeltaPerSecond = 35.0;
+            var maxStep = maxDeltaPerSecond * dt;
+            var delta = adaptiveTargetWpm - _smoothedAdaptiveWpm;
+            _smoothedAdaptiveWpm += Math.Clamp(delta, -maxStep, maxStep);
+        }
+        else
+        {
+            _smoothedAdaptiveWpm = measuredWpm;
+        }
+
+        double desiredVoiceVelocity = 0;
+        if (!manualSuppressed && vm.IsReading && vm.HasScript)
+        {
+            double pxPerWord = (vm.CurrentFontSize / 24.0) * 12.0;
+            var effectiveWpm = vm.AdaptiveSpeedEnabled ? _smoothedAdaptiveWpm : measuredWpm;
+            desiredVoiceVelocity = (effectiveWpm / 60.0) * pxPerWord;
+
+            var trackingIndex = vm.CurrentSegmentIndex;
+            if (trackingIndex >= 0 && trackingIndex < vm.Segments.Count)
             {
                 try
                 {
-                    var container = ScriptList.ItemContainerGenerator.ContainerFromIndex(vm.CurrentSegmentIndex) as FrameworkElement;
+                    var container = ScriptList.ItemContainerGenerator.ContainerFromIndex(trackingIndex) as FrameworkElement;
                     if (container != null)
                     {
                         var transform = container.TransformToVisual(ScriptList);
                         var position = transform.Transform(new System.Windows.Point(0, 0));
-                        var currentOffset = ScriptScrollViewer.VerticalOffset;
-                        
-                        // Dynamic Eye-line: 
-                        // If segment is NOT finalized (IsActive=false), target it lower (85px)
-                        // This prevents it from rushing to the focus zone too early.
-                        var segment = vm.Segments[vm.CurrentSegmentIndex];
-                        double eyeLineBuffer = segment.IsActive ? 55 : 85;
-                        double eyeLinePosition = position.Y - eyeLineBuffer;
-                        
-                        double error = eyeLinePosition - currentOffset;
-                        
-                        // Apply gentler corrective velocity (0.3 instead of 0.8)
-                        if (Math.Abs(error) > 2)
-                        {
-                            targetVelocity += error * 0.3; 
-                        }
+                        double eyeLineBuffer = 62;
+                        double anchorOffset = position.Y - eyeLineBuffer;
+                        anchorOffset = Math.Clamp(anchorOffset, 0, maxOffset);
+                        _scrollTargetOffset = _scrollTargetOffset + ((anchorOffset - _scrollTargetOffset) * 0.18);
                     }
                 }
                 catch { }
             }
-        }
-        else
-        {
-            // Smoothly decay target velocity when not reading
-            targetVelocity = 0;
+
+            _scrollTargetOffset += desiredVoiceVelocity * dt * 0.30;
+            _scrollTargetOffset = Math.Clamp(_scrollTargetOffset, 0, maxOffset);
         }
 
-        double accel = (targetVelocity > _currentVelocity) ? 200 : 400; 
-        if (Math.Abs(targetVelocity - _currentVelocity) < 1)
+        // Single-controller follow: one target offset, one velocity state.
+        double positionError = _scrollTargetOffset - currentOffset;
+        double stiffness = 32.0;
+        double damping = 12.0;
+        _currentVelocity += positionError * stiffness * dt;
+        _currentVelocity *= Math.Exp(-damping * dt);
+        if (manualSuppressed)
         {
-            _currentVelocity = targetVelocity;
-        }
-        else
-        {
-            _currentVelocity += Math.Sign(targetVelocity - _currentVelocity) * accel * dt;
+            _currentVelocity *= 0.92;
         }
 
-        if (Math.Abs(_currentVelocity) > 0.1)
+        if (Math.Abs(_currentVelocity) > 0.5)
         {
-            double newOffset = ScriptScrollViewer.VerticalOffset + (_currentVelocity * dt);
-            var maxOffset = Math.Max(0, ScriptScrollViewer.ExtentHeight - ScriptScrollViewer.ActualHeight);
+            double newOffset = currentOffset + (_currentVelocity * dt);
             newOffset = Math.Max(0, Math.Min(newOffset, maxOffset));
             
             ScriptScrollViewer.ScrollToVerticalOffset(newOffset);
@@ -225,11 +252,52 @@ public partial class MainWindow : Window
             zenItem.Click += (s, e) => { if (DataContext is MainViewModel vm) vm.IsZenMode = !vm.IsZenMode; };
             contextMenu.Items.Add(zenItem);
 
+            contextMenu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+
+            var adaptiveItem = new System.Windows.Forms.ToolStripMenuItem("Adaptive Speed");
+            adaptiveItem.Click += (s, e) =>
+            {
+                if (DataContext is MainViewModel vm)
+                {
+                    vm.AdaptiveSpeedEnabled = !vm.AdaptiveSpeedEnabled;
+                }
+            };
+            contextMenu.Items.Add(adaptiveItem);
+
+            var calibrateItem = new System.Windows.Forms.ToolStripMenuItem("Recalibrate Voice Pace");
+            calibrateItem.Click += (s, e) =>
+            {
+                if (DataContext is MainViewModel vm)
+                {
+                    vm.StartCalibrationCommand.Execute(null);
+                }
+            };
+            contextMenu.Items.Add(calibrateItem);
+
+            var opacityMenu = new System.Windows.Forms.ToolStripMenuItem("Background Opacity");
+            opacityMenu.DropDownItems.Add("25%", null, (s, e) => SetBackgroundOpacity(0.25));
+            opacityMenu.DropDownItems.Add("50%", null, (s, e) => SetBackgroundOpacity(0.5));
+            opacityMenu.DropDownItems.Add("75%", null, (s, e) => SetBackgroundOpacity(0.75));
+            opacityMenu.DropDownItems.Add("100%", null, (s, e) => SetBackgroundOpacity(1.0));
+            contextMenu.Items.Add(opacityMenu);
+
+            var diagnosticsItem = new System.Windows.Forms.ToolStripMenuItem("Diagnostics Overlay");
+            diagnosticsItem.Click += (s, e) =>
+            {
+                if (DataContext is MainViewModel vm)
+                {
+                    vm.ToggleDiagnosticsCommand.Execute(null);
+                }
+            };
+            contextMenu.Items.Add(diagnosticsItem);
+
             contextMenu.Opening += (s, e) => {
                 if (DataContext is MainViewModel vm) {
                     ghostItem.Checked = vm.IsGhostMode;
                     stealthItem.Checked = vm.IsStealthMode;
                     zenItem.Checked = vm.IsZenMode;
+                    adaptiveItem.Checked = vm.AdaptiveSpeedEnabled;
+                    diagnosticsItem.Checked = vm.IsDiagnosticsVisible;
                 }
             };
 
@@ -255,6 +323,31 @@ public partial class MainWindow : Window
         var screenWidth = SystemParameters.PrimaryScreenWidth;
         this.Left = (screenWidth - this.Width) / 2;
         this.Top = 0;
+    }
+
+    private void SetBackgroundOpacity(double value)
+    {
+        if (DataContext is MainViewModel vm)
+        {
+            vm.SetOpacityCommand.Execute(value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+    }
+
+    private void UpdateEdgeAttachmentState()
+    {
+        if (DataContext is not MainViewModel vm) return;
+        vm.EdgeAttachmentState = this.Top <= AttachThreshold
+            ? EdgeAttachmentState.AttachedTop
+            : EdgeAttachmentState.Detached;
+    }
+
+    private void UpdatePillInsets()
+    {
+        if (DataContext is not MainViewModel vm) return;
+
+        MainPillBorder.Margin = vm.EdgeAttachmentState == EdgeAttachmentState.AttachedTop
+            ? new Thickness(0, -5, 0, 0)
+            : new Thickness(0, 0, 0, 0);
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -305,17 +398,44 @@ public partial class MainWindow : Window
             {
                 _collapseTimer?.Stop();
                 viewModel.IsExpanded = true;
+                ScrollToActiveSegment(viewModel.CurrentSegmentIndex);
             }
-            ScrollToActiveSegment(viewModel.CurrentSegmentIndex);
+            else
+            {
+                ScriptScrollViewer.ScrollToTop();
+                _scrollTargetOffset = 0;
+                _targetManualOffset = 0;
+                _manualImpulseVelocity = 0;
+                _currentVelocity = 0;
+            }
         }
 
         if (e.PropertyName == nameof(MainViewModel.ScriptText) || e.PropertyName == nameof(MainViewModel.Segments))
         {
             ScriptScrollViewer.ScrollToTop();
+            _scrollTargetOffset = 0;
+            _manualImpulseVelocity = 0;
+            _currentVelocity = 0;
         }
 
         if (e.PropertyName == nameof(MainViewModel.IsExpanded))
         {
+            AnimateIsland(viewModel.IsExpanded);
+        }
+
+        if (e.PropertyName == nameof(MainViewModel.IslandExpandedWidth))
+        {
+            AnimateIsland(viewModel.IsExpanded);
+        }
+
+        if (e.PropertyName == nameof(MainViewModel.IsCalibrating))
+        {
+            viewModel.AddDiagnostic("calibration", viewModel.IsCalibrating ? "Calibration UI active" : "Calibration UI inactive");
+        }
+
+        if (e.PropertyName == nameof(MainViewModel.EdgeAttachmentState))
+        {
+            UpdatePillInsets();
             AnimateIsland(viewModel.IsExpanded);
         }
     }
@@ -326,9 +446,11 @@ public partial class MainWindow : Window
 
         double targetHeight = expanded ? 250 : 32; 
         double targetWidth = expanded ? vm.IslandExpandedWidth : 180;
-        double targetRadius = expanded ? 30 : 16;
+        double targetRadius = expanded ? DetachedCornerRadius : 16;
 
-        double topRadius = (this.Top <= 0) ? 0 : targetRadius;
+        var detached = vm.EdgeAttachmentState == EdgeAttachmentState.Detached;
+        double topRadius = detached ? targetRadius : AttachedTopCornerRadius;
+        double bottomRadius = targetRadius;
 
         var duration = TimeSpan.FromMilliseconds(500);
         var easing = new BackEase { Amplitude = 0.3, EasingMode = EasingMode.EaseInOut };
@@ -356,7 +478,7 @@ public partial class MainWindow : Window
 
         var rAnim = new CornerRadiusAnimation 
         { 
-            To = new CornerRadius(topRadius, topRadius, targetRadius, targetRadius), 
+            To = new CornerRadius(topRadius, topRadius, bottomRadius, bottomRadius), 
             Duration = duration, 
             EasingFunction = easing 
         };
@@ -387,27 +509,18 @@ public partial class MainWindow : Window
 
                 if (DataContext is MainViewModel vm && vm.CurrentWpm > 0)
                 {
-                    double diff = Math.Abs(ScriptScrollViewer.VerticalOffset - targetOffset);
-                    if (diff < 200) return; 
+                    double diff = Math.Abs(_scrollTargetOffset - targetOffset);
+                    if (diff < 25) return;
                 }
 
-                AnimateScroll(targetOffset);
+                _scrollTargetOffset = targetOffset;
+                if (DataContext is MainViewModel vm2)
+                {
+                    vm2.AddDiagnostic("scroll", $"Target anchor -> {_scrollTargetOffset:F0}px");
+                }
             }
             catch { }
         }), System.Windows.Threading.DispatcherPriority.Render);
-    }
-
-    private void AnimateScroll(double targetOffset, double seconds = 1.0)
-    {
-        var animation = new DoubleAnimation
-        {
-            To = targetOffset,
-            Duration = TimeSpan.FromSeconds(seconds),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
-        };
-
-        var scrollAnimator = new ScrollViewerAnimator(ScriptScrollViewer);
-        scrollAnimator.BeginAnimation(ScrollViewerAnimator.VerticalOffsetProperty, animation);
     }
 
     private void MainWindow_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
@@ -425,22 +538,79 @@ public partial class MainWindow : Window
             var maxOffset = Math.Max(0, ScriptScrollViewer.ExtentHeight - ScriptScrollViewer.ActualHeight);
             _targetManualOffset = Math.Max(0, Math.Min(_targetManualOffset, maxOffset));
 
-            AnimateScroll(_targetManualOffset, 0.4); 
+            ScriptScrollViewer.ScrollToVerticalOffset(_targetManualOffset);
+            _scrollTargetOffset = _targetManualOffset;
+            _manualImpulseVelocity += (e.Delta > 0 ? -1 : 1) * 950;
+            if (DataContext is MainViewModel vm)
+            {
+                vm.AddDiagnostic("scroll", $"Manual wheel direct -> {_targetManualOffset:F0}px");
+            }
             e.Handled = true;
         }
     }
 
     private void MainWindow_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && DataContext is MainViewModel viewModel)
+        if (DataContext is not MainViewModel viewModel) return;
+
+        switch (e.Key)
         {
-            viewModel.IsGhostMode = false;
+            case Key.Escape:
+                viewModel.IsGhostMode = false;
+                break;
+            case Key.G when Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl):
+                viewModel.IsGhostMode = !viewModel.IsGhostMode;
+                viewModel.AddDiagnostic("input", $"Shortcut Ctrl+G -> Ghost {(viewModel.IsGhostMode ? "ON" : "OFF")}");
+                e.Handled = true;
+                break;
+            case Key.S when Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl):
+                viewModel.IsStealthMode = !viewModel.IsStealthMode;
+                viewModel.AddDiagnostic("input", $"Shortcut Ctrl+S -> Stealth {(viewModel.IsStealthMode ? "ON" : "OFF")}");
+                e.Handled = true;
+                break;
+            case Key.R when Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl):
+                viewModel.ResetScriptCommand.Execute(null);
+                viewModel.AddDiagnostic("input", "Shortcut Ctrl+R -> Reset");
+                e.Handled = true;
+                break;
+            case Key.D when Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl):
+                viewModel.ToggleDiagnosticsCommand.Execute(null);
+                viewModel.AddDiagnostic("input", "Shortcut Ctrl+D -> Toggle diagnostics");
+                e.Handled = true;
+                break;
+            case Key.V when Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl):
+                viewModel.PasteScriptCommand.Execute(null);
+                viewModel.AddDiagnostic("input", "Shortcut Ctrl+V -> Paste script");
+                e.Handled = true;
+                break;
+            case Key.Up:
+                ScriptScrollViewer.PageUp();
+                _lastManualScrollTime = DateTime.Now;
+                e.Handled = true;
+                break;
+            case Key.Down:
+                ScriptScrollViewer.PageDown();
+                _lastManualScrollTime = DateTime.Now;
+                e.Handled = true;
+                break;
         }
     }
 
     private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left) this.DragMove();
+        if (e.ChangedButton == MouseButton.Left)
+        {
+            if (DataContext is MainViewModel vm)
+            {
+                vm.AddDiagnostic("window", "Drag start");
+            }
+            this.DragMove();
+            UpdateEdgeAttachmentState();
+            if (DataContext is MainViewModel vm2)
+            {
+                vm2.AddDiagnostic("window", $"Drag end at Left={Left:F0}, Top={Top:F0}");
+            }
+        }
     }
 
     private void ResizeHandle_MouseDown(object sender, MouseButtonEventArgs e)
@@ -451,6 +621,7 @@ public partial class MainWindow : Window
         _resizeStartPoint = e.GetPosition(this);
         _startWidth = vm.IslandExpandedWidth;
         _isLeftResize = (sender == LeftResizeHandle);
+        vm.AddDiagnostic("window", $"Resize start width={_startWidth:F0}");
 
         ((UIElement)sender).CaptureMouse();
         e.Handled = true;
@@ -469,7 +640,8 @@ public partial class MainWindow : Window
             else
                 newWidth = _startWidth + (diff * 2);
 
-            vm.IslandExpandedWidth = Math.Max(250, Math.Min(1200, newWidth));
+            var maxWidth = SystemParameters.PrimaryScreenWidth * 0.9;
+            vm.IslandExpandedWidth = Math.Max(260, Math.Min(maxWidth, newWidth));
         }
         base.OnMouseMove(e);
     }
@@ -479,6 +651,10 @@ public partial class MainWindow : Window
         if (_isResizing)
         {
             _isResizing = false;
+            if (DataContext is MainViewModel vm)
+            {
+                vm.AddDiagnostic("window", $"Resize end width={vm.IslandExpandedWidth:F0}");
+            }
             ReleaseMouseCapture();
         }
         base.OnMouseUp(e);
@@ -486,11 +662,23 @@ public partial class MainWindow : Window
 
     private void MainWindow_Closed(object? sender, EventArgs e)
     {
+        CompositionTarget.Rendering -= OnRendering;
+
+        if (DataContext is MainViewModel vm)
+        {
+            vm.PropertyChanged -= OnViewModelPropertyChanged;
+        }
+
+        _settingsTimer?.Stop();
+        _collapseTimer?.Stop();
+
         if (_notifyIcon != null)
         {
             _notifyIcon.Visible = false;
             _notifyIcon.Dispose();
+            _notifyIcon = null;
         }
+
         if (DataContext is IDisposable disposable) disposable.Dispose();
     }
 
@@ -502,7 +690,7 @@ public partial class MainWindow : Window
         if (enable)
         {
             SetWindowLong(hwnd, GWL_EXSTYLE, extendedStyle | WS_EX_TRANSPARENT);
-            this.Opacity = 0.7; 
+            this.Opacity = 0.85; 
         }
         else
         {
@@ -515,6 +703,24 @@ public partial class MainWindow : Window
     {
         var hwnd = new WindowInteropHelper(this).Handle;
         SetWindowDisplayAffinity(hwnd, enable ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
+    }
+
+    private void MainPillBorder_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (DataContext is MainViewModel vm)
+        {
+            vm.IsHoverPaused = true;
+            vm.AddDiagnostic("scroll", "Hover entered");
+        }
+    }
+
+    private void MainPillBorder_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (DataContext is MainViewModel vm)
+        {
+            vm.IsHoverPaused = false;
+            vm.AddDiagnostic("scroll", "Hover exited");
+        }
     }
 }
 
